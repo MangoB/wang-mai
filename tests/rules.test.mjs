@@ -194,6 +194,20 @@ test('a host reissues a lost link: same pid, the old link is gone in the same ba
   await assertFails(getDoc(doc(guest('mos'), 'rooms', ROOM))); // the old device lost access
 });
 
+test('no reissue for someone who has signed in with Google since (it would copy them)', async () => {
+  await createRoom(google('owner'), 'owner');
+  await createInvite(google('owner'), 'owner');
+  await claimInvite(google('mos'), 'mos'); // came in by the link on a Google-signed-in browser…
+  await assertSucceeds(updateDoc(doc(google('mos'), 'rooms', ROOM, 'members', 'mos'), { kind: 'member' })); // …and became a member
+  const db = google('owner');
+  const b = writeBatch(db);
+  b.set(doc(db, 'rooms', ROOM, 'invites', 'NEWCQDE2'), {
+    name: 'มอส', color: 2, pid: MOS_PID, claimedBy: null, createdBy: 'owner', createdAt: serverTimestamp(), replaces: GUEST_CODE,
+  });
+  b.delete(doc(db, 'rooms', ROOM, 'invites', GUEST_CODE));
+  await assertFails(b.commit());
+});
+
 // ------------------------------------------------------------------ moderation
 
 test('blocked member loses access and cannot rejoin', async () => {

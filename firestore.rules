@@ -171,9 +171,14 @@ service cloud.firestore {
         allow list: if isHost(roomId);
         // A new person's pid comes from the code itself (unique, so nobody can pose as someone else). A host may
         // reissue a lost link: same pid, and the old link is deleted in the same batch (its devices lose access).
+        // Only for someone who still depends on that link: unclaimed, or claimed by a guest (not by someone who has
+        // since signed in with Google — their access no longer comes from the link, so a new one would be a copy of them).
+        function oldInvite(d) { return get(docPath('rooms/' + roomId + '/invites/' + d.replaces)).data; }
         function reissues(d) {
-          return isHost(roomId) && d.get('replaces', null) is string && d.replaces != c
-            && get(docPath('rooms/' + roomId + '/invites/' + d.replaces)).data.pid == d.pid
+          return isHost(roomId) && code8(d.get('replaces', null)) && d.replaces != c
+            && oldInvite(d).pid == d.pid
+            && (oldInvite(d).claimedBy == null
+                || get(docPath('rooms/' + roomId + '/members/' + oldInvite(d).claimedBy)).data.kind == 'guest')
             && !existsAfter(docPath('rooms/' + roomId + '/invites/' + d.replaces));
         }
         allow create: if (isHost(roomId) || createsOwnMeetupGuest(roomId)) && code8(c)

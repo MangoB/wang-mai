@@ -421,16 +421,19 @@ export async function createInvite(name, color, meetId = null) {
 
 /** Lost link: a new personal link for the same person (same pid, so their days and votes stay). The old link stops working. */
 export async function reissueInvite(m) {
-  const old = (await getDoc(doc(db, 'rooms', room.id, 'invites', m.inviteCode))).data();
+  // Reissued before and not used yet? Replace that one.
+  const pending = room.invites.find((i) => i.pid === m.pid && !i.claimedBy && i.code !== m.inviteCode);
+  const oldCode = pending ? pending.code : m.inviteCode;
+  const old = (await getDoc(doc(db, 'rooms', room.id, 'invites', oldCode))).data();
   if (!old) throw new Error('ไม่พบลิงก์เดิมของ ' + m.name);
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = newGuestCode();
     const b = writeBatch(db);
     b.set(doc(db, 'rooms', room.id, 'invites', code), {
       name: m.name, color: m.color, pid: m.pid, claimedBy: null, createdBy: session.user.uid, createdAt: serverTimestamp(),
-      replaces: m.inviteCode, ...(old.meetId ? { meetId: old.meetId } : {}),
+      replaces: oldCode, ...(old.meetId ? { meetId: old.meetId } : {}),
     });
-    b.delete(doc(db, 'rooms', room.id, 'invites', m.inviteCode));
+    b.delete(doc(db, 'rooms', room.id, 'invites', oldCode));
     try { await b.commit(); return code; } catch (e) { if (attempt === 2) throw e; }
   }
   return null;
@@ -471,10 +474,17 @@ export async function setRole(m, role) {
 }
 
 /** Block: the person loses access and cannot come back. Guests also lose their personal code. */
+/** Their personal link, plus any reissued one not used yet (same pid), so it can't let them back in. */
+function dropLinksOf(b, m) {
+  if (m.kind !== 'guest') return;
+  const codes = new Set([m.inviteCode, ...room.invites.filter((i) => i.pid === m.pid && !i.claimedBy).map((i) => i.code)]);
+  codes.forEach((c) => c && b.delete(doc(db, 'rooms', room.id, 'invites', c)));
+}
+
 export async function blockMember(m) {
   const b = writeBatch(db);
   b.update(doc(db, 'rooms', room.id, 'members', m.uid), { status: 'blocked', role: 'participant' });
-  if (m.kind === 'guest' && m.inviteCode) b.delete(doc(db, 'rooms', room.id, 'invites', m.inviteCode));
+  dropLinksOf(b, m);
   await b.commit();
 }
 
@@ -486,7 +496,7 @@ export async function unblockMember(m) {
 export async function removeMember(m) {
   const b = writeBatch(db);
   b.delete(doc(db, 'rooms', room.id, 'members', m.uid));
-  if (m.kind === 'guest' && m.inviteCode) b.delete(doc(db, 'rooms', room.id, 'invites', m.inviteCode));
+  dropLinksOf(b, m);
   await b.commit();
 }
 

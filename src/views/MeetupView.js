@@ -1,9 +1,10 @@
 import { ref, reactive, computed, watch } from 'vue';
 import {
-  room, meetup, openMeetup, canRun, isOpen, saveState, meetPeople, meetRoster, myMember, askedMeetup, personByPid,
+  room, meetup, openMeetup, meetupLink, inLineApp, canRun, isOpen, saveState, meetPeople, meetRoster, myMember, askedMeetup, personByPid,
   closeMeetup, reopenMeetup, deleteMeetup, setHidden, setMyGoing, renameMeetup, meetupStep, say, explain,
 } from '../store.js';
 import { fmtShort, parseKey, MSHORT, WD_LONG } from '../lib/dates.js';
+import { googleCalendarUrl, icsFile } from '../lib/calendar.js';
 import { chipStyle } from '../lib/palette.js';
 import CalendarPanel from '../components/CalendarPanel.js';
 import PlacesPanel from '../components/PlacesPanel.js';
@@ -38,6 +39,27 @@ export default {
       return { m: MSHORT[d.getMonth()], d: d.getDate(), wd: WD_LONG[d.getDay()] };
     });
 
+
+    // ----- ใส่ปฏิทิน (once a day is decided) -----
+    const calEvent = computed(() => {
+      if (!result.value.date || !meetup.data) return null;
+      const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || '';
+      return { title: meetup.data.title, date: result.value.date, place: result.value.placeTitle || '', details: meetupLink(meetup.id), tz };
+    });
+    const gcalUrl = computed(() => (calEvent.value ? googleCalendarUrl(calEvent.value) : ''));
+    function downloadIcs() {
+      const ics = icsFile({ uid: room.id + '-' + meetup.id + '@wang-mai', ...calEvent.value });
+      // iPhone and LINE's browser ignore downloads of a blob; opening the file as a page shows "Add to Calendar".
+      if (inLineApp || /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+        location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+      a.download = 'wang-mai-' + result.value.date + '.ics';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
 
     // ----- close / reopen / delete -----
     const confirmKey = ref('');
@@ -91,7 +113,7 @@ export default {
     return {
       room, meetup, canRun, isOpen, saveState, tab, sending, result, deciding, decide, dayLabel, confirmKey, close, reopen, remove,
       meetPeople, meetRoster, myMember, hiddenPids, toggleHidden, notGoing, stub, guests, creator, entered, chipStyle, rename,
-      meetupStep, STEPS, stepAt, menu, closeMenu, act,
+      meetupStep, STEPS, stepAt, menu, closeMenu, act, gcalUrl, downloadIcs,
     };
   },
   template: /* html */ `
@@ -175,8 +197,17 @@ export default {
           <span class="small gold-ink" style="font-weight: 600">นัดสำเร็จ 🎉</span>
           <b style="font-size: 17px; overflow-wrap: anywhere">{{ result.placeTitle || 'ยังไม่ได้เลือกสถานที่' }}</b>
           <span class="small muted">ไป {{ meetPeople.length }} คน<template v-if="result.placeUrl"> · <a :href="result.placeUrl" target="_blank" rel="noopener noreferrer">แผนที่</a></template></span>
+          <span v-if="gcalUrl" class="row small cal-links" style="gap: 10px">ใส่ปฏิทิน:
+            <a :href="gcalUrl" target="_blank" rel="noopener noreferrer">Google</a>
+            <button type="button" class="linklike" @click="downloadIcs">Apple และอื่นๆ (.ics)</button>
+          </span>
         </div>
       </section>
+      <!-- After the v-if/v-else pair above, so it does not break the chain. -->
+      <p v-if="isOpen && gcalUrl" class="small muted" style="margin: -6px 4px 0">ใส่ปฏิทิน:
+        <a :href="gcalUrl" target="_blank" rel="noopener noreferrer">Google</a> ·
+        <button type="button" class="linklike" @click="downloadIcs">Apple และอื่นๆ (.ics)</button>
+      </p>
 
 
       <component :is="isOpen ? 'div' : 'details'" class="stack" :class="{ menu: !isOpen }" style="gap: 14px">

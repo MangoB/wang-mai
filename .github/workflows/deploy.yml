@@ -22,13 +22,27 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
 
       # No build step: the site is plain HTML + ES modules. Copy only what the site needs.
+      # GitHub Pages caches every file for 10 minutes, so a phone could mix old and new modules right after a deploy
+      # (blank page). Each version's src/ lives under v/<commit>/ and index.html points at it; the previous version
+      # stays too, for an index.html still cached from before.
       - name: Collect site files
         run: |
-          mkdir _site
-          cp index.html _site/
-          cp -r src _site/
+          now=$(git rev-parse --short=10 HEAD)
+          # The version live before this push (a push can carry several commits). shortcut: a cancelled deploy leaves a gap.
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then before=$(git rev-parse HEAD^); fi
+          git cat-file -e "$before^{commit}" 2>/dev/null || git fetch -q --depth=1 origin "$before"
+          prev=$(git rev-parse --short=10 "$before")
+          mkdir -p _site/v/$now _site/v/$prev
+          cp -r src _site/v/$now/
+          git archive "$before" src | tar -x -C _site/v/$prev
+          # shortcut: also serve the previous src/ at its old path for index.html cached before versioning; drop after 2026-12-31.
+          git archive "$before" src | tar -x -C _site
+          sed "s#\./src/#./v/$now/src/#g" index.html > _site/index.html
+          grep -q "v/$now/src/main.js" _site/index.html
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5
@@ -37,3 +51,18 @@ jobs:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # The live site must serve this version's entry files (a broken path would mean a blank page for everyone).
+      - name: Check the live site
+        run: |
+          base="${{ steps.deployment.outputs.page_url }}"
+          now=$(git rev-parse --short=10 HEAD)
+          for i in $(seq 1 12); do
+            curl -fsS "$base?check=$now" | grep -q "v/$now/src/main.js" && break
+            [ $i = 12 ] && { echo "index.html does not point at v/$now"; exit 1; }
+            sleep 10
+          done
+          for f in main.js store.js App.js style.css lib/next-step.js views/MeetupView.js; do
+            curl -fsS -o /dev/null "$base""v/$now/src/$f" || { echo "missing v/$now/src/$f"; exit 1; }
+          done
+          echo "live: v/$now"

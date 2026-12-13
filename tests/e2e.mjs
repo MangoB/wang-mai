@@ -82,6 +82,7 @@ try {
     await shot('1-home');
     await page.getByRole('link', { name: /ข้าวเย็นปลายปี.*ยังไม่ได้ลงวันว่าง · ขาดคุณคนเดียว.*ลงวันว่าง/ }).click();
     await page.getByText('แตะวันที่คุณว่างบนปฏิทิน หรือลงทีละหลายวัน').waitFor({ timeout: 10000 });
+    assert.equal(await page.getByText('นัดสำเร็จ 🎉').count(), 0, 'an open meetup shows no finished ticket');
     await shot('2-meetup-my-turn');
     await page.goto(BASE + '/#r-' + ROOM);
   });
@@ -151,7 +152,8 @@ try {
     const day = (d) => page.locator('button.day[data-k="' + n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0') + '"]');
     const center = async (d) => { const b = await day(d).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
 
-    // Mouse: drag across days 1–3 takes them out (they were all marked).
+    // Mouse: drag across days 1–3 takes them out (they were all marked). Keep the drag on screen.
+    await day(10).scrollIntoViewIfNeeded();
     let p = await center(1);
     await page.mouse.move(p.x, p.y); await page.mouse.down();
     for (const d of [2, 3]) { p = await center(d); await page.mouse.move(p.x, p.y, { steps: 4 }); }
@@ -193,6 +195,9 @@ try {
     await dialog.getByRole('button', { name: 'ใช้สรุปวัน' }).click();
     await dialog.getByRole('button', { name: 'สรุปวันนี้' }).click();
     await page.getByText('หลักฐานการสุ่ม').waitFor({ timeout: 10000 }); // the evidence stays on the page for everyone
+    const gcal = await page.getByRole('link', { name: 'Google' }).first().getAttribute('href');
+    assert.match(gcal, /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE&text=/);
+    assert.match(gcal, /dates=\d{8}%2F\d{8}/, 'an all-day event on the decided day');
     await page.getByRole('button', { name: /ยังไม่ได้เลือกสถานที่/ }).waitFor({ timeout: 10000 });
     await env.withSecurityRulesDisabled(async (ctx) => {
       const fs = ctx.firestore();

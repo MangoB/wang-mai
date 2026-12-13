@@ -55,3 +55,26 @@ test('rangeFor and fmtRange', () => {
   assert.equal(fmtRange({ from: '2027-01-01', to: '2027-01-31' }), '1–31 ม.ค.');
   assert.equal(fmtRange({ from: '2026-12-14', to: '2027-01-31' }), '14 ธ.ค. – 31 ม.ค.');
 });
+
+import { eventDates, googleCalendarUrl, icsFile } from '../src/lib/calendar.js';
+
+test('calendar: all-day and timed events', () => {
+  assert.deepEqual(eventDates('2026-12-31'), { start: '20261231', end: '20270101', allDay: true });
+  assert.deepEqual(eventDates('2027-01-09', '18:30'), { start: '20270109T183000', end: '20270109T203000', allDay: false });
+  assert.deepEqual(eventDates('2027-01-09', '23:00').end, '20270110T010000');
+  const g = new URL(googleCalendarUrl({ title: 'ข้าวเย็น', date: '2027-01-09', place: 'ร้าน A' }));
+  assert.equal(g.searchParams.get('action'), 'TEMPLATE');
+  assert.equal(g.searchParams.get('dates'), '20270109/20270110');
+  assert.equal(g.searchParams.get('location'), 'ร้าน A');
+  assert.equal(g.searchParams.get('ctz'), null);
+  assert.equal(new URL(googleCalendarUrl({ title: 'x', date: '2027-01-09', time: '18:30', tz: 'Asia/Bangkok' })).searchParams.get('ctz'), 'Asia/Bangkok');
+  const ics = icsFile({ uid: 'r1-m1@wang-mai', title: 'กิน, ดื่ม; คุย', date: '2027-01-09', place: 'a', stamp: new Date(Date.UTC(2026, 11, 14)) });
+  assert.match(ics, /DTSTART;VALUE=DATE:20270109\r\nDTEND;VALUE=DATE:20270110/);
+  assert.ok(ics.includes('SUMMARY:กิน\\, ดื่ม\\; คุย'), 'commas and semicolons escaped');
+  assert.match(ics, /DTSTAMP:20261214T000000Z/);
+  assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
+  const long = icsFile({ uid: 'u', title: 'ก'.repeat(60), date: '2027-01-09' });
+  const enc = new TextEncoder();
+  for (const l of long.split('\r\n')) assert.ok(enc.encode(l).length <= 75, 'folded to 75 octets');
+  assert.ok(long.replace(/\r\n /g, '').includes('SUMMARY:' + 'ก'.repeat(60)), 'unfolds back to the title');
+});

@@ -22,13 +22,23 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
 
       # No build step: the site is plain HTML + ES modules. Copy only what the site needs.
+      # GitHub Pages caches every file for 10 minutes, so a phone could mix old and new modules right after a deploy
+      # (blank page). Each version's src/ lives under v/<commit>/ and index.html points at it; the previous version
+      # stays too, for an index.html still cached from before.
       - name: Collect site files
         run: |
-          mkdir _site
-          cp index.html _site/
-          cp -r src _site/
+          now=$(git rev-parse --short=10 HEAD)
+          prev=$(git rev-parse --short=10 HEAD^)
+          mkdir -p _site/v/$now _site/v/$prev
+          cp -r src _site/v/$now/
+          git archive HEAD^ src | tar -x -C _site/v/$prev
+          # shortcut: also serve the previous src/ at its old path for index.html cached before versioning; drop after 2026-12-31.
+          git archive HEAD^ src | tar -x -C _site
+          sed "s#\./src/#./v/$now/src/#g" index.html > _site/index.html
+          grep -q "v/$now/src/main.js" _site/index.html
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5

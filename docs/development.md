@@ -49,15 +49,17 @@ GitHub Actions รันทั้งสองชุดทุกครั้ง�
 
 ## เพิ่มหรือแก้ข้อมูลที่เก็บ
 
-1. แก้ `store.js` ของเวอร์ชันนั้น
+1. แก้ `src/store.js`
 2. แก้ `firestore.rules` และเพิ่มเคสใน `tests/rules.test.mjs`
 3. อัปเดต `docs/data-model.md`
-4. หลัง merge: publish rules (Firebase console → Firestore → Rules หรือ `npx firebase deploy --only firestore:rules`)
+4. **ก่อน merge**: publish rules (Firebase console → Firestore → Rules หรือ `npx firebase deploy --only firestore:rules`) — rules ใหม่ต้องรับทั้งโค้ดเก่าและใหม่ได้ เพราะโค้ดขึ้นเว็บทันทีที่ merge
 
 ## Deploy
 
-merge เข้า `main` → GitHub Actions คัดลอก `index.html`, `src/`, `v2/` ขึ้น GitHub Pages
+merge เข้า `main` → GitHub Actions คัดลอก `index.html` และ `src/` ขึ้น GitHub Pages: `src/` ไปอยู่ที่ `v/<commit>/src/` (เก็บเวอร์ชันก่อนหน้าไว้ด้วย) แล้ว `index.html` ชี้ไปที่นั่น กันมือถือผสมไฟล์เก่ากับใหม่ช่วงแคช 10 นาทีของ GitHub Pages
+
+ถ้า deploy ล้มด้วย "Deployment failed, try again later" เป็นฝั่ง GitHub: กด re-run ใน Actions
 
 ## เวอร์ชันไลบรารี
 
-ตั้งใน import map ของ `index.html` และ `v2/index.html` (Vue 3.4.21, Firebase 10.12.2) อัปเกรดพร้อมกันทั้งสองไฟล์
+ตั้งใน import map ของ `index.html` (Vue 3.4.21, Firebase 10.12.2)

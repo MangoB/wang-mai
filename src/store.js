@@ -2,7 +2,7 @@
 import { reactive, ref, computed, watch } from 'vue';
 import {
   doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, writeBatch,
-  serverTimestamp, increment, arrayUnion, query, orderBy,
+  serverTimestamp, increment, arrayUnion, query, orderBy, where,
 } from 'firebase/firestore';
 import {
   onAuthStateChanged, signInAnonymously, signInWithPopup, signInWithCredential, linkWithPopup, GoogleAuthProvider, signOut as fbSignOut,
@@ -786,7 +786,8 @@ export async function loadHome() {
         const s = await getDoc(doc(db, 'rooms', id, 'meetups', me.meetId));
         meetups = s.exists() ? [{ id: s.id, ...s.data() }] : [];
       } else {
-        const q = await getDocs(query(collection(db, 'rooms', id, 'meetups'), orderBy('createdAt', 'desc')));
+        // Home shows open meetups only, so closed ones are not read here (the gang page lists them).
+        const q = await getDocs(query(collection(db, 'rooms', id, 'meetups'), where('status', '==', 'open')));
         meetups = q.docs.map((d) => ({ id: d.id, ...d.data() }));
       }
       const gang = members.filter((m) => !m.meetId);

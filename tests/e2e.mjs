@@ -193,6 +193,9 @@ try {
     await dialog.getByRole('button', { name: 'ใช้สรุปวัน' }).click();
     await dialog.getByRole('button', { name: 'สรุปวันนี้' }).click();
     await page.getByText('หลักฐานการสุ่ม').waitFor({ timeout: 10000 }); // the evidence stays on the page for everyone
+    const gcal = await page.getByRole('link', { name: 'Google' }).first().getAttribute('href');
+    assert.match(gcal, /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE&text=/);
+    assert.match(gcal, /dates=\d{8}%2F\d{8}/, 'an all-day event on the decided day');
     await page.getByRole('button', { name: /ยังไม่ได้เลือกสถานที่/ }).waitFor({ timeout: 10000 });
     await env.withSecurityRulesDisabled(async (ctx) => {
       const fs = ctx.firestore();

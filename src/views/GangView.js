@@ -41,7 +41,7 @@ export default {
           <span class="chips" :aria-label="'แก๊ง ' + gang.length + ' คน'">
             <span v-for="p in gang" :key="p.pid" class="chip lg" :class="{ me: p.pid === myMember.pid }" :style="chipStyle(p.color)" :title="p.name">{{ p.name.charAt(0) }}</span>
           </span>
-          <a v-if="inGang" :href="'#manage-' + room.id" class="icon-btn" :aria-label="isHost ? 'จัดการแก๊ง' : 'สมาชิกและสีของฉัน'" :title="isHost ? 'จัดการแก๊ง' : 'สมาชิกและสีของฉัน'">
+          <a v-if="inGang" :href="'#manage-' + room.id" class="icon-btn" :aria-label="isHost ? 'จัดการแก๊ง' : 'คนในแก๊งและสีของฉัน'" :title="isHost ? 'จัดการแก๊ง' : 'คนในแก๊งและสีของฉัน'">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
           </a>
         </div>
@@ -50,7 +50,7 @@ export default {
 
       <NextUp :items="gangMeetups" :can-ask="inGang" :my-pid="myPid" @ask="asking = true" />
 
-      <details v-if="done.length" class="sheet" style="padding: 0; gap: 0">
+      <details v-if="done.length" class="sheet menu" style="padding: 0; gap: 0">
         <summary class="row" style="padding: 12px 16px; cursor: pointer; list-style: none; flex-wrap: nowrap">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="muted"><path d="M9 6l6 6-6 6"></path></svg>
           <b class="grow">ปิดแล้ว ({{ done.length }})</b>

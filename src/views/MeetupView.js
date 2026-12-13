@@ -78,7 +78,8 @@ export default {
     const STEPS = ['ลงวัน', 'โหวต', 'สรุป'];
     const stepAt = computed(() => {
       const k = meetupStep.value && meetupStep.value.key;
-      return k === 'dates' ? 0 : k === 'vote' ? 1 : 2;
+      // The gang's stage: still entering days → ลงวัน, then โหวต, then สรุป; decided = all done.
+      return { dates: 0, wait: 0, vote: 1, decide: 2, 'decide-wait': 2 }[k] ?? 3;
     });
     const menu = ref(null);
     const closeMenu = () => { if (menu.value) menu.value.open = false; };
@@ -118,7 +119,7 @@ export default {
         </div>
         <div class="row" style="gap: 2px; flex-wrap: nowrap; flex: none">
           <button v-if="isOpen && myMember" class="btn sm" @click="sending = true">ชวนเพิ่ม</button>
-          <details v-if="canRun" ref="menu" class="menu">
+          <details v-if="canRun" ref="menu" class="menu" @toggle="confirmKey = ''" @keydown.esc="closeMenu">
             <summary class="icon-btn" aria-label="เมนูนัด" title="เมนูนัด">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
             </summary>
@@ -149,7 +150,7 @@ export default {
           </b>
           <button v-if="meetupStep.key === 'decide' || meetupStep.key === 'close'" type="button" class="btn primary" style="margin-top: 6px" @click="act">{{ meetupStep.label }}</button>
         </div>
-        <p v-else class="small muted" style="margin: 0">{{ meetupStep.detail }}<template v-if="meetupStep.key === 'wait' && myMember"> · <button type="button" class="linklike" @click="sending = true">ส่งเตือน</button></template></p>
+        <p v-else class="small muted" style="margin: 0">{{ meetupStep.detail }}<template v-if="meetupStep.key === 'wait' && myMember"> · <button type="button" class="linklike" @click="sending = true">ส่งเตือนในไลน์</button></template></p>
       </section>
 
       <div v-if="isOpen && notGoing" class="sheet outlined row between" style="flex-direction: row; align-items: center">
@@ -206,7 +207,7 @@ export default {
         </div>
       </details>
 
-      <component :is="isOpen ? 'div' : 'details'" class="stack" style="gap: 14px">
+      <component :is="isOpen ? 'div' : 'details'" class="stack" :class="{ menu: !isOpen }" style="gap: 14px">
       <summary v-if="!isOpen" class="btn sm" style="align-self: flex-start; list-style: none">ดูวันว่าง สถานที่ และการสุ่ม</summary>
       <nav class="tabbar" role="tablist" aria-label="ส่วนของนัด">
         <button type="button" role="tab" :aria-selected="tab === 'dates'" @click="tab = 'dates'">

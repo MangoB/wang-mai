@@ -29,6 +29,7 @@ export function nextStep({ m, roster, avail, me, canRun }) {
     return step('dates', true, 'ลงวันว่าง', missing.length === 1 ? 'ยังไม่ได้ลงวันว่าง · ขาดคุณคนเดียว' : 'ยังไม่ได้ลงวันว่าง');
   }
   if (canRun && result.date) return step('close', true, 'ปิดนัด', 'สรุปวันแล้ว ปิดนัดได้เลย');
+  if (result.date) return step('decided', false, '', 'สรุปวันแล้ว รอปิดนัด');
   if (canRun && !missing.length) return step('decide', true, 'สรุปวัน', 'ทุกคนลงวันแล้ว สรุปวันได้เลย');
   if (!split(mineEntry.voteDates).length) return step('vote', true, 'โหวต', 'ยังไม่ได้โหวตวันที่อยากไป');
   if (missing.length) return step('wait', false, '', 'รอ ' + names(missing) + ' ลงวัน');

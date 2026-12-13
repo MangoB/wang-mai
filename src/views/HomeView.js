@@ -58,7 +58,7 @@ export default {
     <template v-else>
       <div v-if="pendingGang" class="sheet outlined row" style="flex-direction: row; align-items: center">
         <span class="grow"><b>{{ pendingGang.name || 'แก๊งเพื่อน' }}</b> ชวนคุณเข้าแก๊ง</span>
-        <a class="btn sm primary" :href="'#g-' + pendingGang.code">รับ</a>
+        <a class="btn sm" :class="homeMeetups.some((x) => x.step.mine) ? 'outline' : 'primary'" :href="'#g-' + pendingGang.code">รับ</a>
         <button class="btn sm" @click="setPendingGang(null)">ไม่รับ</button>
       </div>
 

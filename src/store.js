@@ -501,6 +501,7 @@ export function openMeetup(roomId, meetId) {
   }, fail));
   meetUnsubs.push(onSnapshot(collection(db, ...base, 'avail'), (s) => {
     meetup.avail = s.docs.map((d) => ({ pid: d.id, ...d.data() }));
+    availCache[roomId + '/' + meetId] = meetup.avail; // Home and Gang show the fresh status on the way back
     if (!dirty && !saving) syncMine();
   }, fail));
   meetUnsubs.push(onSnapshot(query(collection(db, ...base, 'places'), orderBy('createdAt', 'asc')), (s) => {
@@ -786,7 +787,6 @@ export async function loadAvail(roomId, meetIds) {
     } catch { /* not allowed to read it (e.g. removed): no status */ }
   }));
 }
-watch(() => meetup.avail, (a) => { if (room.id && meetup.id) availCache[room.id + '/' + meetup.id] = a; });
 
 /** Next step for me in meetup m of a gang, given that gang's people and my member doc. */
 function stepIn(gangId, m, members, me) {

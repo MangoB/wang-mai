@@ -30,6 +30,7 @@ test('nextStep: my move first, then waiting on others', () => {
   const all = [{ pid: 'a', dates: 'x' }, { pid: 'b', dates: 'x' }, { pid: 'c', dates: 'x' }];
   assert.equal(run(all, { canRun: true }).key, 'decide');
   assert.equal(nextStep({ m: { status: 'open', result: { date: '2027-01-01' } }, roster, avail: all, me: 'a', canRun: true }).key, 'close');
+  assert.equal(nextStep({ m: { status: 'open', result: { date: '2027-01-01' } }, roster, avail: [{ pid: 'a', dates: 'x' }], me: 'a', canRun: false }).key, 'decided');
   assert.equal(nextStep({ m: { status: 'done' }, roster, avail: all, me: 'a', canRun: true }).key, 'done');
 });
 

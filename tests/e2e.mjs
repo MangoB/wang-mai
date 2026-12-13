@@ -152,9 +152,10 @@ try {
     await page.getByRole('dialog').getByRole('button', { name: 'สรุปวันนี้' }).click();
     await page.getByRole('button', { name: /ยังไม่ได้เลือกสถานที่/ }).waitFor({ timeout: 10000 });
     await env.withSecurityRulesDisabled(async (ctx) => {
-      const s = await getDoc(doc(ctx.firestore(), 'rooms', ROOM, 'meetups', MEET));
+      const fs = ctx.firestore();
+      const s = await getDoc(doc(fs, 'rooms', ROOM, 'meetups', MEET));
       assert.ok([keyAfter(2), keyAfter(3)].includes(s.data().result.date), 'decided day is one of the drawn candidates');
-      const a = await getDoc(doc(ctx.firestore(), 'rooms', ROOM, 'meetups', MEET, 'avail', 'g_sai000000000000000000'));
+      const a = await getDoc(doc(fs, 'rooms', ROOM, 'meetups', MEET, 'avail', 'g_sai000000000000000000'));
       assert.equal(a.data().dates, [keyAfter(2), keyAfter(3)].sort().join(','), 'marking every day in the other meetup left this one alone');
       assert.equal(s.data().status, 'open');
     });

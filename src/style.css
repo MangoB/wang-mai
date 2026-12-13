@@ -10,8 +10,16 @@
   --r-sticker: 3px; --r-cell: 8px; --r-control: 12px; --r-sheet: 18px;
   color-scheme: light;
 }
+/* Dark: chosen in ตั้งค่า (data-theme="dark"), or the device's setting unless light was chosen. Keep both blocks the same. */
+:root[data-theme="dark"] {
+  --paper: #12151F; --card: #1B2030; --sunk: #161A26; --ink: #E8ECF5; --ink-2: #A3ABC2; --line: #2C3346;
+  --danger: #FF7A70; --danger-soft: #3A1E1D;
+  --gold: #F2C14E; --gold-soft: #2A2614; --gold-ink: #F2C14E;
+  --on-ink: #12151F; --on-ink-2: #3A4258;
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --paper: #12151F; --card: #1B2030; --sunk: #161A26; --ink: #E8ECF5; --ink-2: #A3ABC2; --line: #2C3346;
     --danger: #FF7A70; --danger-soft: #3A1E1D;
     --gold: #F2C14E; --gold-soft: #2A2614; --gold-ink: #F2C14E;
@@ -172,6 +180,7 @@ textarea.input { padding: 10px 14px; min-height: 72px; resize: vertical; }
 .side { width: 272px; flex: none; background: var(--card); border-right: 1px solid var(--line); display: flex; flex-direction: column;
   position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .side-head { display: flex; align-items: center; gap: 12px; padding: 20px 16px 14px; border-bottom: 1px solid var(--line); }
+.side-head:hover { background: var(--sunk); }
 .side-nav { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px 16px; border-top: 1px solid var(--line); }
 .nav-section { padding: 12px 12px 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
@@ -246,6 +255,9 @@ button.sum-item { cursor: pointer; text-decoration: underline dotted var(--ink-2
 .menu { position: relative; }
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
+/* Folded sections (not the ⋯ menus): a chevron that turns when open. */
+details.sheet.menu > summary::after { content: ''; width: 8px; height: 8px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(45deg); margin-left: 10px; flex: none; transition: transform .15s; }
+details.sheet.menu[open] > summary::after { transform: rotate(-135deg); }
 .menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(10, 14, 30, .18); }
 .menu-pop > * { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left; text-decoration: none; color: inherit; font-weight: 500; }
 .menu-pop > *:hover { background: var(--sunk); }

@@ -8,9 +8,11 @@ const CROWN = 'M3 18h18l-1.6-10-4.9 4.2L12 5l-2.5 7.2L4.6 8z';
 
 export default {
   name: 'DrawPanel',
+  // pick: draw for one kind inside สรุปวัน/สรุปสถานที่ · history: every draw, read-only (the evidence)
+  props: { mode: { type: String, default: 'pick' }, only: { type: String, default: 'date' } },
   emits: ['decide'],
   setup(props, { emit }) {
-    const kind = ref('date');
+    const kind = ref(props.only);
     const picked = ref([]);
 
     const options = computed(() => (kind.value === 'date'
@@ -45,7 +47,7 @@ export default {
       const p = meetup.places.find((x) => x.id === id);
       return p ? p.title : 'สถานที่ที่ถูกลบไปแล้ว';
     };
-    const history = computed(() => meetup.draws.filter((d) => d.kind === kind.value));
+    const history = computed(() => (props.mode === 'history' ? meetup.draws : meetup.draws.filter((d) => d.kind === kind.value)));
     const latest = computed(() => history.value[0] || null);
     const byName = (pid) => (personByPid.value.get(pid) || {}).name || 'ใครสักคน';
     const when = (d) => (d.at && d.at.toDate ? d.at.toDate().toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
@@ -61,16 +63,8 @@ export default {
   },
   template: /* html */ `
   <section class="stack" style="gap: 12px">
-    <div class="row between">
-      <div class="seg" role="tablist" aria-label="สุ่มอะไร" style="min-width: 200px">
-        <button type="button" role="tab" :aria-selected="kind === 'date'" @click="kind = 'date'">วัน</button>
-        <button type="button" role="tab" :aria-selected="kind === 'place'" @click="kind = 'place'">สถานที่</button>
-      </div>
-      <span class="tag" :style="left === 0 ? 'background: var(--ink); color: var(--on-ink)' : ''">{{ left > 0 ? 'เหลือ ' + left + ' ครั้ง' : 'ครบ 3 ครั้งแล้ว' }}</span>
-    </div>
-
-    <div class="sheet" v-if="canRun && isOpen">
-      <div class="row between"><h2>สุ่มจาก</h2><span class="small muted">เลือกไว้ {{ picked.length }}</span></div>
+    <div class="stack" style="gap: 12px; padding: 12px; border-radius: 12px; background: var(--sunk)" v-if="mode === 'pick' && canRun && isOpen">
+      <div class="row between"><b>สุ่มจาก</b><span class="small muted">เลือกไว้ {{ picked.length }} · {{ left > 0 ? 'เหลือ ' + left + ' ครั้ง' : 'ครบ 3 ครั้งแล้ว' }}</span></div>
       <div class="list" v-if="options.length">
         <button v-for="o in options" :key="o.id" type="button" role="checkbox" :aria-checked="picked.includes(o.id)" @click="toggle(o.id)"
           class="item" :class="{ 'ticket-sm': o.gold }" :style="o.gold ? 'background: var(--gold-soft); border: 2px solid var(--gold); cursor: pointer; text-align: left' : 'cursor: pointer; text-align: left'">
@@ -86,9 +80,7 @@ export default {
         {{ left === 0 ? 'สุ่มครบแล้ว เลือกเองได้เลย' : (picked.length < 2 ? 'เลือกอย่างน้อย 2 ตัวเลือก' : 'สุ่มเลย') }}
       </button>
     </div>
-    <p class="small muted" v-else-if="isOpen">ผู้สร้างนัดและผู้ดูแลแก๊งเป็นคนกดสุ่ม ทุกคนเห็นผลและประวัติเหมือนกัน</p>
-
-    <div v-if="latest" class="ticket" style="background: var(--ink); color: var(--on-ink); border-radius: 16px">
+    <div v-if="latest && mode === 'pick'" class="ticket" style="background: var(--ink); color: var(--on-ink); border-radius: 16px">
       <div style="padding: 16px 26px 12px">
         <div class="small" style="color: var(--on-ink-2); font-weight: 600">สุ่มได้ ครั้งที่ {{ latest.n }} จาก 3</div>
         <div class="display" style="font-size: 26px; line-height: 1.2">{{ kind === 'date' ? fmtLong(latest.result) : labelOf('place', latest.result) }}</div>
@@ -100,11 +92,10 @@ export default {
       </div>
     </div>
 
-    <div class="stack" v-if="history.length">
-      <h2>หลักฐานการสุ่ม</h2>
-      <p class="small muted" style="margin: 0">บันทึกทุกครั้ง ลบหรือแก้ไม่ได้ แม้แต่ผู้สร้างแก๊ง</p>
+    <div class="stack" v-if="mode === 'history' && history.length">
+      <p class="small muted" style="margin: 0">ผู้สร้างนัดและผู้ดูแลแก๊งสุ่มได้ตอนสรุปวันหรือสถานที่ บันทึกทุกครั้ง ลบหรือแก้ไม่ได้ แม้แต่ผู้สร้างแก๊ง</p>
       <div v-for="h in history" :key="h.id" class="item" style="flex-direction: column; align-items: stretch; gap: 4px">
-        <div class="row between small muted"><span>ครั้งที่ {{ h.n }} โดย {{ byName(h.pid) }}</span><span>{{ when(h) }}</span></div>
+        <div class="row between small muted"><span>{{ h.kind === 'date' ? 'วัน' : 'สถานที่' }} ครั้งที่ {{ h.n }} โดย {{ byName(h.pid) }}</span><span>{{ when(h) }}</span></div>
         <div style="font-size: 14px">จาก {{ h.candidates.map((c) => labelOf(h.kind, c)).join(', ') }}</div>
         <b>ได้ {{ labelOf(h.kind, h.result) }}</b>
       </div>

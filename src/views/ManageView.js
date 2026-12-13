@@ -96,7 +96,7 @@ export default {
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
       {{ room.data.name }}
     </a>
-    <h1>จัดการแก๊ง</h1>
+    <h1>{{ isHost ? 'จัดการแก๊ง' : 'แก๊งนี้' }}</h1>
 
     <div class="meet-grid" v-if="room.data && myMember">
       <div class="stack" style="gap: 16px">
@@ -109,9 +109,6 @@ export default {
             <span class="small" style="overflow-wrap: anywhere">{{ gangLink(room.data.joinCode) }}</span>
             <div class="row">
               <button class="btn sm" style="background: var(--on-ink); color: var(--ink); border: 0" @click="send(gangMessage, 'คัดลอกลิงก์แก๊งแล้ว')">ส่งลิงก์แก๊ง</button>
-              <button class="btn sm" style="background: transparent; color: inherit; border-color: var(--on-ink-2)" @click="act('rotate', rotate)">
-                {{ confirm === 'rotate' ? 'กดอีกครั้ง: ลิงก์เดิมจะใช้ไม่ได้' : 'เปลี่ยนลิงก์' }}
-              </button>
             </div>
             <span class="small muted">รหัสแก๊ง <span class="code-pill">{{ prettyCode(room.data.joinCode) }}</span></span>
           </div>
@@ -185,16 +182,9 @@ export default {
           </div>
         </section>
 
-        <section v-if="isHost && blocked.length" class="sheet">
-          <h2 style="font-size: 16px">ถูกบล็อก</h2>
-          <div v-for="m in blocked" :key="m.uid" class="row between">
-            <span>{{ m.name }} <span class="small muted">({{ m.kind === 'guest' ? 'ลิงก์ส่วนตัว' : 'Google' }})</span></span>
-            <button class="btn sm" v-if="m.kind === 'member'" @click="unblockMember(m)">ปลดบล็อก</button>
-          </div>
-        </section>
 
-        <section class="stack" aria-labelledby="gang-h">
-          <h2 id="gang-h" style="font-size: 16px">แก๊งนี้</h2>
+        <section v-if="myMember.kind === 'member' || isHost" class="stack" aria-labelledby="gang-h">
+          <h2 id="gang-h" style="font-size: 16px">{{ isHost ? 'แก๊งนี้' : 'สีของฉันในแก๊งนี้' }}</h2>
           <div class="sheet">
             <template v-if="myMember.kind === 'member'">
               <span style="font-weight: 600">สีของฉัน</span>
@@ -207,10 +197,30 @@ export default {
               <span style="font-weight: 600">ชื่อแก๊ง</span>
               <EditableTitle :value="room.data.name" :can-edit="true" :max="40" label="ชื่อแก๊ง" size="20px" @save="rename" />
             </div>
+          </div>
+        </section>
+
+        <!-- Rare and risky things sit one level down, away from everyday sharing. -->
+        <details class="sheet menu" style="padding: 0">
+          <summary class="row" style="padding: 12px 16px; cursor: pointer"><b class="grow">ขั้นสูง</b><span class="small muted">{{ isHost ? 'เปลี่ยนลิงก์ บล็อก ' : '' }}{{ isOwner ? 'ลบแก๊ง' : 'ออกจากแก๊ง' }}</span></summary>
+          <div class="stack" style="padding: 0 16px 16px">
+            <div v-if="isHost" class="stack" style="gap: 6px">
+              <b>เปลี่ยนลิงก์แก๊ง</b>
+              <span class="small muted">ลิงก์และรหัสเดิมจะใช้ไม่ได้ คนที่อยู่ในแก๊งแล้วอยู่ต่อ</span>
+              <button class="btn" style="align-self: flex-start" @click="act('rotate', rotate)">{{ confirm === 'rotate' ? 'กดอีกครั้ง: ลิงก์เดิมจะใช้ไม่ได้' : 'เปลี่ยนลิงก์' }}</button>
+            </div>
+            <section v-if="isHost && blocked.length" class="stack" style="gap: 6px">
+              <b>ถูกบล็อก</b>
+              <div v-for="m in blocked" :key="m.uid" class="row between">
+                <span>{{ m.name }} <span class="small muted">({{ m.kind === 'guest' ? 'ลิงก์ส่วนตัว' : 'Google' }})</span></span>
+                <button class="btn sm" v-if="m.kind === 'member'" @click="unblockMember(m)">ปลดบล็อก</button>
+              </div>
+            </section>
+            <hr style="border: 0; border-top: 1px solid var(--line); margin: 4px 0">
             <button v-if="!isOwner" class="btn danger" @click="act('leave', leave)">{{ confirm === 'leave' ? 'กดอีกครั้งเพื่อออกจากแก๊ง' : 'ออกจากแก๊ง' }}</button>
             <button v-if="isOwner" class="btn danger" @click="act('delete', destroy)">{{ confirm === 'delete' ? 'กดอีกครั้ง: ลบแก๊งและทุกนัดถาวร' : 'ลบแก๊ง' }}</button>
           </div>
-        </section>
+        </details>
       </div>
     </div>
   </section>`,

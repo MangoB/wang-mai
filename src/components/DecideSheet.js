@@ -1,10 +1,12 @@
 import { ref, computed } from 'vue';
 import { meetup, topDates, placesRanked, goldDates, meetPeople, decideDate, decidePlace, say, explain, todayKey } from '../store.js';
 import { fmtLong } from '../lib/dates.js';
+import DrawPanel from './DrawPanel.js';
 
 // สรุปวัน / สรุปสถานที่: pick any option, not only the most voted one. '' undoes the decision.
 export default {
   name: 'DecideSheet',
+  components: { DrawPanel },
   props: { kind: { type: String, required: true }, preset: { type: String, default: '' } }, // 'date' | 'place'
   emits: ['close'],
   setup(props, { emit }) {
@@ -12,6 +14,9 @@ export default {
     const current = computed(() => (props.kind === 'date' ? result.value.date : result.value.placeId) || '');
     const choice = ref(props.preset || current.value);
     const other = ref('');
+    const drawing = ref(false); // "ให้ระบบสุ่ม": pick from a random draw instead
+    const drawsLeft = computed(() => 3 - ((meetup.data && meetup.data.drawCount && meetup.data.drawCount[props.kind]) || 0));
+    function fromDraw(d) { choice.value = d.value; drawing.value = false; }
     const busy = ref(false);
     const n = computed(() => meetPeople.value.length);
 
@@ -39,7 +44,7 @@ export default {
     }
     function pickOther() { if (other.value) choice.value = other.value; }
 
-    return { result, current, choice, other, busy, options, save, pickOther, todayKey };
+    return { topDates, placesRanked, result, current, choice, other, busy, options, save, pickOther, todayKey, drawing, drawsLeft, fromDraw };
   },
   template: /* html */ `
   <div class="backdrop" @click.self="$emit('close')">
@@ -54,6 +59,10 @@ export default {
           <span v-if="o.gold" class="tag" style="background: var(--gold-soft); color: var(--gold-ink)">👑</span>
         </label>
       </div>
+      <button v-if="!drawing && (kind === 'date' ? topDates : placesRanked).length >= 2" type="button" class="linklike small" style="align-self: flex-start" @click="drawing = true">
+        เลือกไม่ได้? ให้ระบบสุ่ม ({{ drawsLeft > 0 ? 'เหลือ ' + drawsLeft + ' ครั้ง' : 'ดูผลสุ่ม' }})
+      </button>
+      <DrawPanel v-if="drawing" :only="kind" @decide="fromDraw" />
       <div v-if="kind === 'date'" class="row">
         <label for="decide-other" class="small muted">วันอื่น</label>
         <input id="decide-other" class="input grow" type="date" :min="todayKey" v-model="other" @change="pickOther">

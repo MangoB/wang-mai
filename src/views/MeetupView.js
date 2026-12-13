@@ -38,11 +38,6 @@ export default {
       return { m: MSHORT[d.getMonth()], d: d.getDate(), wd: WD_LONG[d.getDay()] };
     });
 
-    // ----- tab bar counts -----
-    const drawsLeft = computed(() => {
-      const c = (meetup.data && meetup.data.drawCount) || {};
-      return Math.max(0, 3 - (c.date || 0)) + Math.max(0, 3 - (c.place || 0));
-    });
 
     // ----- close / reopen / delete -----
     const confirmKey = ref('');
@@ -79,14 +74,14 @@ export default {
     const stepAt = computed(() => {
       const k = meetupStep.value && meetupStep.value.key;
       // The gang's stage: still entering days → ลงวัน, then โหวต, then สรุป; decided = all done.
-      return { dates: 0, wait: 0, vote: 1, decide: 2, 'decide-wait': 2 }[k] ?? 3;
+      return { dates: 0, wait: 0, vote: 1, decide: 2, 'decide-wait': 2, stale: 2, 'stale-wait': 2 }[k] ?? 3;
     });
     const menu = ref(null);
     const closeMenu = () => { if (menu.value) menu.value.open = false; };
     function act() {
       const k = meetupStep.value.key;
       if (k === 'decide') decide('date');
-      else if (k === 'close') close();
+      else if (k === 'close' || k === 'stale') close();
     }
 
     async function rename(title) {
@@ -95,7 +90,7 @@ export default {
 
     return {
       room, meetup, canRun, isOpen, saveState, tab, sending, result, deciding, decide, dayLabel, confirmKey, close, reopen, remove,
-      meetPeople, meetRoster, myMember, hiddenPids, toggleHidden, notGoing, stub, drawsLeft, guests, creator, entered, chipStyle, rename,
+      meetPeople, meetRoster, myMember, hiddenPids, toggleHidden, notGoing, stub, guests, creator, entered, chipStyle, rename,
       meetupStep, STEPS, stepAt, menu, closeMenu, act,
     };
   },
@@ -148,7 +143,7 @@ export default {
             <template v-else-if="meetupStep.key === 'vote'">โหวตวันที่อยากไปที่สุด ใน "วันที่น่าไปที่สุด" ใต้ปฏิทิน</template>
             <template v-else>{{ meetupStep.detail }}</template>
           </b>
-          <button v-if="meetupStep.key === 'decide' || meetupStep.key === 'close'" type="button" class="btn primary" style="margin-top: 6px" @click="act">{{ meetupStep.label }}</button>
+          <button v-if="['decide', 'close', 'stale'].includes(meetupStep.key)" type="button" class="btn primary" style="margin-top: 6px" @click="act">{{ meetupStep.key === 'stale' && confirmKey === 'close' ? 'ยังไม่ได้สรุปอะไร กดอีกครั้งเพื่อปิด' : meetupStep.label }}</button>
         </div>
         <p v-else class="small muted" style="margin: 0">{{ meetupStep.detail }}<template v-if="meetupStep.key === 'wait' && myMember"> · <button type="button" class="linklike" @click="sending = true">ส่งเตือนในไลน์</button></template></p>
       </section>
@@ -183,7 +178,25 @@ export default {
         </div>
       </section>
 
-      <details class="sheet" style="padding: 0">
+
+      <component :is="isOpen ? 'div' : 'details'" class="stack" :class="{ menu: !isOpen }" style="gap: 14px">
+      <summary v-if="!isOpen" class="btn sm" style="align-self: flex-start; list-style: none">ดูวันว่างและสถานที่</summary>
+      <nav class="tabbar" role="tablist" aria-label="ส่วนของนัด">
+        <button type="button" role="tab" :aria-selected="tab === 'dates'" @click="tab = 'dates'">
+          <b><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M9 3v4M15 3v4"></path></svg>วันว่าง</b>
+          <small>ลงแล้ว {{ entered }}/{{ meetPeople.length }}</small>
+        </button>
+        <button type="button" role="tab" :aria-selected="tab === 'places'" @click="tab = 'places'">
+          <b><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"></path><circle cx="12" cy="10" r="2.2"></circle></svg>สถานที่</b>
+          <small>{{ meetup.places.length }} ที่</small>
+        </button>
+      </nav>
+
+      <CalendarPanel v-if="tab === 'dates'" />
+      <PlacesPanel v-else />
+      </component>
+
+      <details class="sheet menu" style="padding: 0">
         <summary class="row between" style="padding: 12px 16px; cursor: pointer; list-style: none">
           <span><b>ใครอยู่ในนัดนี้</b> <span class="small muted">{{ meetRoster.length }} คน<template v-if="guests"> · แขก {{ guests }}</template></span></span>
           <span class="chips"><span v-for="p in meetRoster" :key="p.pid" class="chip" :class="{ me: myMember && p.pid === myMember.pid }" :style="chipStyle(p.color)" :aria-label="p.name">{{ p.name.charAt(0) }}</span></span>
@@ -207,27 +220,11 @@ export default {
         </div>
       </details>
 
-      <component :is="isOpen ? 'div' : 'details'" class="stack" :class="{ menu: !isOpen }" style="gap: 14px">
-      <summary v-if="!isOpen" class="btn sm" style="align-self: flex-start; list-style: none">ดูวันว่าง สถานที่ และการสุ่ม</summary>
-      <nav class="tabbar" role="tablist" aria-label="ส่วนของนัด">
-        <button type="button" role="tab" :aria-selected="tab === 'dates'" @click="tab = 'dates'">
-          <b><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M9 3v4M15 3v4"></path></svg>วันว่าง</b>
-          <small>ลงแล้ว {{ entered }}/{{ meetPeople.length }}</small>
-        </button>
-        <button type="button" role="tab" :aria-selected="tab === 'places'" @click="tab = 'places'">
-          <b><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"></path><circle cx="12" cy="10" r="2.2"></circle></svg>สถานที่</b>
-          <small>{{ meetup.places.length }} ที่</small>
-        </button>
-        <button type="button" role="tab" :aria-selected="tab === 'draw'" @click="tab = 'draw'">
-          <b><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"></rect><circle cx="9" cy="9" r="1.2" fill="currentColor"></circle><circle cx="15" cy="15" r="1.2" fill="currentColor"></circle><circle cx="15" cy="9" r="1.2" fill="currentColor"></circle><circle cx="9" cy="15" r="1.2" fill="currentColor"></circle></svg>สุ่ม</b>
-          <small>{{ drawsLeft ? 'เหลือ ' + drawsLeft + ' ครั้ง' : 'สุ่มครบแล้ว' }}</small>
-        </button>
-      </nav>
-
-      <CalendarPanel v-if="tab === 'dates'" />
-      <PlacesPanel v-else-if="tab === 'places'" />
-      <DrawPanel v-else @decide="(d) => decide(d.kind, d.value)" />
-      </component>
+      <!-- Draws happen in สรุปวัน/สรุปสถานที่; the evidence stays open to everyone here. -->
+      <details v-if="meetup.draws.length" class="sheet menu" style="padding: 0">
+        <summary class="row" style="padding: 12px 16px; cursor: pointer"><b class="grow">หลักฐานการสุ่ม</b><span class="small muted">{{ meetup.draws.length }} ครั้ง</span></summary>
+        <div style="padding: 0 16px 14px"><DrawPanel mode="history" /></div>
+      </details>
     </template>
 
     <SendSheet v-if="sending" @close="sending = false" />

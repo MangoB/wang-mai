@@ -253,16 +253,12 @@ export default {
       <div class="row" v-if="selBusy.length">
         <span v-for="p in selBusy" :key="p.pid" class="person off">{{ p.name }}</span>
       </div>
-      <div v-if="isOpen" class="row">
-        <span v-if="mine.voteDates.includes(selected)" class="voted"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg> คุณโหวตวันนี้แล้ว</span>
-        <button class="vote" :aria-pressed="mine.voteDates.includes(selected)" @click="toggleVote('voteDates', selected)">
-          {{ mine.voteDates.includes(selected) ? 'ยกเลิกโหวต' : 'โหวตวันนี้' }}
-        </button>
-      </div>
+      <p v-if="mine.voteDates.includes(selected)" class="small" style="margin: 0"><span class="voted">คุณโหวตวันนี้</span></p>
     </div>
 
     <div class="sheet">
       <h2>วันที่น่าไปที่สุด</h2>
+      <p v-if="isOpen" class="small muted" style="margin: -6px 0 0">ลงวัน = บอกว่าว่าง · <b>โหวต</b> = วันที่อยากไปที่สุด (โหวตได้หลายวัน)</p>
       <div class="list" v-if="topDates.length">
         <div v-for="(r, i) in topDates.slice(0, 6)" :key="r.date" class="item" :class="{ lead: i === 0 && r.votes.length, mine: mine.voteDates.includes(r.date) }" style="flex-wrap: wrap">
           <button type="button" class="grow" style="background: none; border: 0; padding: 0; text-align: left; cursor: pointer" @click="jumpTo(r.date)">

@@ -52,7 +52,6 @@ export default {
 
       <details v-if="done.length" class="sheet menu" style="padding: 0; gap: 0">
         <summary class="row" style="padding: 12px 16px; cursor: pointer; list-style: none; flex-wrap: nowrap">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="muted"><path d="M9 6l6 6-6 6"></path></svg>
           <b class="grow">ปิดแล้ว ({{ done.length }})</b>
         </summary>
         <a v-for="m in done" :key="m.id" class="wait-row" :href="'#m-' + room.id + '-' + m.id" style="border-top: 1px solid var(--line)">

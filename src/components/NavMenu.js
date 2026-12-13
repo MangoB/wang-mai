@@ -22,13 +22,13 @@ export default {
   template: /* html */ `
   <div v-if="open" class="scrim" @click="$emit('close')" aria-hidden="true"></div>
   <aside class="side" :class="{ open, rail }" aria-label="เมนู">
-    <div class="side-head">
+    <a href="#me" class="side-head" style="text-decoration: none; color: inherit" :aria-current="current === 'me' ? 'page' : null" title="ตั้งค่าของฉัน">
       <span class="chip lg" :style="chipStyle(me.color)" aria-hidden="true">{{ initial(me.name) }}</span>
-      <span class="label stack" style="gap: 0">
+      <span class="label stack grow" style="gap: 0">
         <b style="font-size: 17px">{{ me.name }}</b>
-        <span class="small muted">{{ isGoogle ? 'Google' : 'ลิงก์ส่วนตัว' }}</span>
+        <span class="small muted">ตั้งค่าของฉัน</span>
       </span>
-    </div>
+    </a>
 
     <nav class="side-nav">
       <a href="#" class="nav-item" :aria-current="current === 'home' ? 'page' : null" title="หน้าแรก">

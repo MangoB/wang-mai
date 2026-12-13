@@ -4,6 +4,7 @@ import {
 } from '../store.js';
 import { COLORS, chipStyle, freeColor } from '../lib/palette.js';
 import { shareText, copyText } from '../lib/share.js';
+import { fmtRange } from '../lib/dates.js';
 
 // "ส่งให้เพื่อน": the message that asks the gang, who has not answered yet, and guests for this meetup only.
 export default {
@@ -11,6 +12,7 @@ export default {
   emits: ['close'],
   setup() {
     const message = computed(() => 'ว่างไหม? 📅 ' + (meetup.data ? meetup.data.title : '')
+      + (meetup.data && meetup.data.range ? ' (' + fmtRange(meetup.data.range) + ')' : '')
       + '\nลงวันว่างกับเสนอสถานที่กันหน่อย\n' + meetupLink(meetup.id));
 
     async function send() {

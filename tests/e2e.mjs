@@ -128,6 +128,11 @@ try {
     await page.getByRole('button', { name: 'ปิด', exact: true }).click();
     await page.getByRole('heading', { name: 'ทริปทะเล' }).waitFor();
     await page.getByRole('button', { name: /ยังไม่ได้เลือกวัน/ }).waitFor(); // the creator runs their own meetup: the summary is tappable
+    await page.getByText(/นัดนี้ถามวัน/).waitFor(); // asked about a range of days (default: within 2 months)
+    await page.getByRole('button', { name: 'ลงทีละหลายวัน' }).click();
+    await page.getByRole('button', { name: 'ว่างทุกวัน', exact: true }).click();
+    await page.getByText('ลงว่างทุกวันแล้ว แตะวันที่ไม่ว่างเพื่อเอาออก').waitFor();
+    await shot('5-meetup-all-days');
   });
 
   await step('co-host draws a date, decides the day, renames and closes', async () => {

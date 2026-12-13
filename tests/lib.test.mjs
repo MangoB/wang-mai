@@ -38,3 +38,14 @@ test('byUrgency puts my moves first', () => {
   const s = (mine, at) => ({ step: { mine }, m: { createdAt: { toMillis: () => at } } });
   assert.deepEqual(byUrgency([s(false, 3), s(true, 1), s(true, 2)]).map((x) => x.m.createdAt.toMillis()), [2, 1, 3]);
 });
+
+import { rangeFor, fmtRange } from '../src/lib/dates.js';
+
+test('rangeFor and fmtRange', () => {
+  const t = new Date(2026, 11, 14);
+  assert.deepEqual(rangeFor('month', t), { from: '2026-12-14', to: '2026-12-31' });
+  assert.deepEqual(rangeFor('next', t), { from: '2027-01-01', to: '2027-01-31' });
+  assert.deepEqual(rangeFor('2m', t), { from: '2026-12-14', to: '2027-01-31' });
+  assert.equal(fmtRange({ from: '2027-01-01', to: '2027-01-31' }), '1–31 ม.ค.');
+  assert.equal(fmtRange({ from: '2026-12-14', to: '2027-01-31' }), '14 ธ.ค. – 31 ม.ค.');
+});

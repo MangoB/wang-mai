@@ -470,10 +470,12 @@ export async function deleteRoom() {
 
 // ------------------------------------------------------------------ meetups
 /** Any gang member starts a meetup ("ถามว่าว่างไหม?") and runs it. */
-export async function createMeetup(roomId, title) {
+/** range = { from, to } ("YYYY-MM-DD"): the days the meetup asks about; the calendar shows only those. */
+export async function createMeetup(roomId, title, range) {
   const me = (await getDoc(doc(db, 'rooms', roomId, 'members', session.user.uid))).data();
   const r = await addDoc(collection(db, 'rooms', roomId, 'meetups'), {
     title, status: 'open', result: null, drawCount: { date: 0, place: 0 }, createdBy: me.pid, createdAt: serverTimestamp(),
+    ...(range ? { range } : {}),
   });
   return r.id;
 }

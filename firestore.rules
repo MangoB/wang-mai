@@ -1,8 +1,8 @@
 rules_version = '2';
 
 // ว่างไหม — Firestore security rules.
-//   v1 (people, places): the first meetup. Anyone with the page can read/write; every write is shape-checked.
-//   v2 (rooms/...):       rooms with Google members and guest invites. Layers: App Check → Auth → membership → role.
+//   rooms/...: gangs with Google members and personal links. Layers: App Check → Auth → membership → role.
+//   (v1's people/places were removed after the first meetup moved into rooms: docs/decisions/0001. Anything not matched is denied.)
 // Data model: docs/data-model.md. Tests: tests/rules.test.mjs (run in CI on the emulator).
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -14,22 +14,10 @@ service cloud.firestore {
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(uid())); }
     function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
     function docPath(p) { return path('/databases/' + database + '/documents/' + p); }
-
-    // ===================================================================== v1
     function isList(v, max) { return v is list && v.size() <= max; }
+    function dateKey(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
 
-    // v1 moved into v2 (docs/decisions/0001): its data stays readable for the record, nobody writes it.
-    match /people/{key} {
-      allow read: if true;
-      allow write: if false;
-    }
-
-    match /places/{id} {
-      allow read: if true;
-      allow write: if false;
-    }
-
-    // ===================================================================== v2
+    // ===================================================================== gangs
     // Codes avoid 0/O/1/I. Room code = 6, guest code = 8.
     function code6(c) { return c is string && c.matches('^[A-HJ-NP-Z2-9]{6}$'); }
     function code8(c) { return c is string && c.matches('^[A-HJ-NP-Z2-9]{8}$'); }
@@ -211,6 +199,11 @@ service cloud.firestore {
             && str(r.get('date', ''), 0, 10) && str(r.get('placeId', ''), 0, 60)
             && str(r.get('placeTitle', ''), 0, 80) && str(r.get('placeUrl', ''), 0, 500));
         }
+        // The days a meetup asks about (optional; set when it starts).
+        function validRange(r) {
+          return r == null || (r is map && r.keys().hasOnly(['from', 'to']) && r.keys().hasAll(['from', 'to'])
+            && dateKey(r.from) && dateKey(r.to) && r.from <= r.to);
+        }
         function drawBump(next, prev) {
           return next == prev
             || (next.date == prev.date + 1 && next.place == prev.place && next.date <= 3)
@@ -219,7 +212,8 @@ service cloud.firestore {
 
         allow read: if canSee() || isAdmin();
         allow create: if inGang(roomId)
-          && request.resource.data.keys().hasOnly(['title', 'status', 'result', 'drawCount', 'createdBy', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['title', 'status', 'result', 'drawCount', 'createdBy', 'createdAt', 'range'])
+          && validRange(request.resource.data.get('range', null))
           && str(request.resource.data.title, 1, 60)
           && request.resource.data.status == 'open'
           && request.resource.data.result == null

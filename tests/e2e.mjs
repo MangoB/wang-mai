@@ -134,6 +134,41 @@ try {
     await page.getByRole('button', { name: 'ว่างทุกวัน', exact: true }).click();
     await page.getByText('ลงว่างทุกวันแล้ว แตะวันที่ไม่ว่างเพื่อเอาออก').waitFor();
     await shot('5-meetup-all-days');
+
+    // Weekday header: today's weekday is always in the shown month and in range.
+    const WD_LONG = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+    const wd = WD_LONG[new Date().getDay()];
+    await page.getByRole('button', { name: 'ลงหรือเอาออกทุกวัน' + wd + 'ในเดือนนี้' }).click();
+    await page.getByText(new RegExp('เอาออกทุกวัน' + wd + 'ในเดือนนี้')).waitFor();
+    assert.equal(await page.locator('button.day[data-k="' + keyAfter(0) + '"]').getAttribute('aria-pressed'), 'false');
+
+    // Next month is the last one this meetup asks about.
+    await page.getByRole('button', { name: 'เดือนถัดไป' }).click();
+    assert.ok(await page.getByRole('button', { name: 'เดือนถัดไป' }).isDisabled(), 'cannot go past the range');
+    const n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1);
+    const day = (d) => page.locator('button.day[data-k="' + n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0') + '"]');
+    const center = async (d) => { const b = await day(d).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+
+    // Mouse: drag across days 1–3 takes them out (they were all marked).
+    let p = await center(1);
+    await page.mouse.move(p.x, p.y); await page.mouse.down();
+    for (const d of [2, 3]) { p = await center(d); await page.mouse.move(p.x, p.y, { steps: 4 }); }
+    await page.mouse.up();
+    for (const d of [1, 2, 3]) assert.equal(await day(d).getAttribute('aria-pressed'), 'false', 'mouse drag day ' + d);
+    assert.equal(await day(4).getAttribute('aria-pressed'), 'true');
+
+    // Finger: hold on day 8, then slide to 10 (a quick swipe would scroll instead).
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    const touch = (type, q) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: q ? [{ x: q.x, y: q.y }] : [] });
+    p = await center(8);
+    await touch('touchStart', p);
+    await page.waitForTimeout(600);
+    for (const d of [9, 10]) { p = await center(d); await touch('touchMove', p); }
+    await touch('touchEnd');
+    for (const d of [8, 9, 10]) assert.equal(await day(d).getAttribute('aria-pressed'), 'false', 'touch drag day ' + d);
+    assert.equal(await day(11).getAttribute('aria-pressed'), 'true');
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   });
 
   await step('co-host draws a date, decides the day, renames and closes', async () => {

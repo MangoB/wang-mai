@@ -1,6 +1,6 @@
 import { ref, reactive, computed, watch } from 'vue';
 import {
-  room, meetup, openMeetup, canRun, isOpen, saveState, meetPeople, meetRoster, myMember, askedMeetup, personByPid,
+  room, meetup, openMeetup, meetupLink, inLineApp, canRun, isOpen, saveState, meetPeople, meetRoster, myMember, askedMeetup, personByPid,
   closeMeetup, reopenMeetup, deleteMeetup, setHidden, setMyGoing, renameMeetup, meetupStep, say, explain,
 } from '../store.js';
 import { fmtShort, parseKey, MSHORT, WD_LONG } from '../lib/dates.js';
@@ -44,16 +44,21 @@ export default {
     const calEvent = computed(() => {
       if (!result.value.date || !meetup.data) return null;
       const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || '';
-      return { title: meetup.data.title, date: result.value.date, place: result.value.placeTitle || '', details: location.href, tz };
+      return { title: meetup.data.title, date: result.value.date, place: result.value.placeTitle || '', details: meetupLink(meetup.id), tz };
     });
     const gcalUrl = computed(() => (calEvent.value ? googleCalendarUrl(calEvent.value) : ''));
     function downloadIcs() {
       const ics = icsFile({ uid: room.id + '-' + meetup.id + '@wang-mai', ...calEvent.value });
+      // iPhone and LINE's browser ignore downloads of a blob; opening the file as a page shows "Add to Calendar".
+      if (inLineApp || /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+        location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+        return;
+      }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
       a.download = 'wang-mai-' + result.value.date + '.ics';
       a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     }
 
     // ----- close / reopen / delete -----

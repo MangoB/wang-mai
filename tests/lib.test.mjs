@@ -73,4 +73,8 @@ test('calendar: all-day and timed events', () => {
   assert.ok(ics.includes('SUMMARY:กิน\\, ดื่ม\\; คุย'), 'commas and semicolons escaped');
   assert.match(ics, /DTSTAMP:20261214T000000Z/);
   assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
+  const long = icsFile({ uid: 'u', title: 'ก'.repeat(60), date: '2027-01-09' });
+  const enc = new TextEncoder();
+  for (const l of long.split('\r\n')) assert.ok(enc.encode(l).length <= 75, 'folded to 75 octets');
+  assert.ok(long.replace(/\r\n /g, '').includes('SUMMARY:' + 'ก'.repeat(60)), 'unfolds back to the title');
 });

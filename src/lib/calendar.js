@@ -31,6 +31,19 @@ export function googleCalendarUrl({ title, date, time = '', place = '', details 
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
 
+// RFC 5545: lines over 75 octets continue on the next line after CRLF + space, never inside a UTF-8 character.
+function fold(line) {
+  const enc = new TextEncoder();
+  const parts = []; let cur = ''; let size = 0;
+  for (const ch of line) {
+    const n = enc.encode(ch).length;
+    if (size + n > (parts.length ? 74 : 75)) { parts.push(cur); cur = ''; size = 0; }
+    cur += ch; size += n;
+  }
+  parts.push(cur);
+  return parts.join('\r\n ');
+}
+
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
 /** An iCalendar (.ics) file Apple Calendar, Outlook and others open. uid keeps re-imports from duplicating. */
@@ -47,5 +60,5 @@ export function icsFile({ uid, title, date, time = '', place = '', details = '',
     ...(details ? ['DESCRIPTION:' + esc(details)] : []),
     'END:VEVENT', 'END:VCALENDAR',
   ];
-  return lines.join('\r\n') + '\r\n';
+  return lines.map(fold).join('\r\n') + '\r\n';
 }

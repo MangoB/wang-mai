@@ -156,8 +156,8 @@ try {
     await page.getByRole('button', { name: 'บันทึก', exact: true }).click();
     await page.getByRole('heading', { name: 'ข้าวเย็นส่งท้ายปี' }).waitFor({ timeout: 10000 });
 
-    await page.getByTitle('เมนูนัด').click();
-    await page.getByRole('button', { name: 'ปิดนัด', exact: true }).click();
+    // The day is decided, so closing is now the co-host's next step (the ⋯ menu has it too).
+    await page.getByRole('region', { name: 'ขั้นต่อไป' }).getByRole('button', { name: 'ปิดนัด', exact: true }).click();
     await page.getByText('นัดสำเร็จ 🎉').waitFor({ timeout: 10000 });
     await page.getByTitle('เมนูนัด').click();
     await page.getByRole('button', { name: 'เปิดนัดอีกครั้ง' }).waitFor();

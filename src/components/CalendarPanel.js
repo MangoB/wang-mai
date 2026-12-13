@@ -124,7 +124,8 @@ export default {
     // ----- drag to paint several days: a mouse drags at once; a finger holds first so the page still scrolls -----
     const paint = { pending: '', on: false, add: true, done: new Set(), timer: 0, quietUntil: 0 };
     const keyAt = (x, y) => {
-      const el = document.elementFromPoint(x, y);
+      // elementsFromPoint: a toast floating over the calendar must not stop the drag.
+      const el = document.elementsFromPoint(x, y).find((e) => e.closest && e.closest('button.day'));
       const d = el && el.closest('button.day');
       return d && !d.disabled ? d.dataset.k || '' : '';
     };

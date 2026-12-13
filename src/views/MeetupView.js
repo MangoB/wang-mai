@@ -183,10 +183,6 @@ export default {
         </component>
         <span v-if="canRun" class="small muted sum-hint" style="margin-left: auto">แตะเพื่อสรุป</span>
       </section>
-      <p v-if="isOpen && gcalUrl" class="small muted" style="margin: -6px 4px 0">ใส่ปฏิทิน:
-        <a :href="gcalUrl" target="_blank" rel="noopener noreferrer">Google</a> ·
-        <button type="button" class="linklike" @click="downloadIcs">Apple และอื่นๆ (.ics)</button>
-      </p>
       <section v-else class="done-ticket ticket" aria-label="นัดสำเร็จ">
         <div class="stub">
           <template v-if="stub"><span class="small" style="font-weight: 600">{{ stub.m }}</span><b>{{ stub.d }}</b><span class="small">{{ stub.wd }}</span></template>
@@ -202,6 +198,11 @@ export default {
           </span>
         </div>
       </section>
+      <!-- After the v-if/v-else pair above, so it does not break the chain. -->
+      <p v-if="isOpen && gcalUrl" class="small muted" style="margin: -6px 4px 0">ใส่ปฏิทิน:
+        <a :href="gcalUrl" target="_blank" rel="noopener noreferrer">Google</a> ·
+        <button type="button" class="linklike" @click="downloadIcs">Apple และอื่นๆ (.ics)</button>
+      </p>
 
 
       <component :is="isOpen ? 'div' : 'details'" class="stack" :class="{ menu: !isOpen }" style="gap: 14px">

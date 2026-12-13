@@ -76,6 +76,16 @@ try {
     await page.getByRole('heading', { name: 'แก๊งมหาลัย' }).waitFor({ timeout: 15000 });
   });
 
+  await step('home puts the meetup waiting on me first, and the meetup says what to do', async () => {
+    await page.goto(BASE + '/#');
+    await page.getByRole('heading', { name: /ถึงตาคุณ/ }).waitFor({ timeout: 15000 });
+    await shot('1-home');
+    await page.getByRole('link', { name: /ข้าวเย็นปลายปี.*ยังไม่ได้ลงวันว่าง · ขาดคุณคนเดียว.*ลงวันว่าง/ }).click();
+    await page.getByText('แตะวันที่คุณว่างบนปฏิทิน หรือลงทีละหลายวัน').waitFor({ timeout: 10000 });
+    await shot('2-meetup-my-turn');
+    await page.goto(BASE + '/#r-' + ROOM);
+  });
+
   await step('opens the meetup and marks a free day', async () => {
     await page.getByRole('link', { name: /ข้าวเย็นปลายปี/ }).click();
     await page.getByRole('heading', { name: 'ข้าวเย็นปลายปี' }).waitFor();
@@ -90,6 +100,7 @@ try {
       void y;
     }
     await page.getByText(/ว่างครบแก๊ง 2 วัน/).waitFor({ timeout: 10000 });
+    await page.getByText(/โหวตวันที่อยากไปที่สุด/).waitFor(); // the next step moved on
     await page.waitForTimeout(1500);
     await env.withSecurityRulesDisabled(async (ctx) => {
       const s = await getDoc(doc(ctx.firestore(), 'rooms', ROOM, 'meetups', MEET, 'avail', 'g_sai000000000000000000'));
@@ -103,15 +114,6 @@ try {
     await page.getByLabel('ชื่อสถานที่').fill('หมูกระทะริมคลอง');
     await page.getByRole('button', { name: 'เพิ่มสถานที่' }).click();
     await page.getByRole('heading', { name: 'หมูกระทะริมคลอง' }).waitFor();
-  });
-
-  await step('home puts the meetup waiting on me first, and the meetup says what to do', async () => {
-    await page.goto(BASE + '/#');
-    await page.getByRole('heading', { name: /ถึงตาคุณ/ }).waitFor({ timeout: 15000 });
-    await shot('1-home');
-    await page.getByRole('link', { name: /ข้าวเย็นปลายปี.*ยังไม่ได้ลงวันว่าง · ขาดคุณคนเดียว.*ลงวันว่าง/ }).click();
-    await page.getByText('แตะวันที่คุณว่างบนปฏิทิน หรือลงทีละหลายวัน').waitFor({ timeout: 10000 });
-    await shot('2-meetup-my-turn');
   });
 
   await step('a gang member starts a meetup with ถามว่าว่างไหม? and runs it', async () => {

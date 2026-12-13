@@ -1,6 +1,5 @@
 // Random codes for rooms and guests. Alphabet drops 0/O/1/I so codes are easy to read aloud.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const LOWER = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 function pick(chars, n) {
   const out = [];
@@ -12,7 +11,6 @@ function pick(chars, n) {
 
 export const newRoomCode = () => pick(ALPHABET, 6);
 export const newGuestCode = () => pick(ALPHABET, 8);
-export const newPid = () => 'g_' + pick(LOWER, 22);
 
 /** Normalise what people type: upper-case, drop spaces and dashes. */
 export const cleanCode = (s) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');

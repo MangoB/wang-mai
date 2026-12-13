@@ -9,7 +9,7 @@ import {
 } from 'firebase/auth';
 import { db, auth } from './firebase.js';
 import { pickColor } from './lib/palette.js';
-import { newRoomCode, newGuestCode, newPid, isRoomCode, isGuestCode } from './lib/codes.js';
+import { newRoomCode, newGuestCode, isRoomCode, isGuestCode } from './lib/codes.js';
 import { keyOfDate, startOfToday } from './lib/dates.js';
 import { nextStep, byUrgency } from './lib/next-step.js';
 
@@ -406,15 +406,32 @@ export async function rotateRoomCode() {
 }
 
 export async function createInvite(name, color, meetId = null) {
-  const pid = newPid();
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = newGuestCode();
+    const pid = 'g_' + code; // rules require it: a code is unique, so a pid can't be someone else's
     try {
       await setDoc(doc(db, 'rooms', room.id, 'invites', code), {
         name, color, pid, claimedBy: null, createdBy: session.user.uid, createdAt: serverTimestamp(), ...(meetId ? { meetId } : {}),
       });
       return code;
     } catch (e) { if (attempt === 2) throw e; }
+  }
+  return null;
+}
+
+/** Lost link: a new personal link for the same person (same pid, so their days and votes stay). The old link stops working. */
+export async function reissueInvite(m) {
+  const old = (await getDoc(doc(db, 'rooms', room.id, 'invites', m.inviteCode))).data();
+  if (!old) throw new Error('ไม่พบลิงก์เดิมของ ' + m.name);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code = newGuestCode();
+    const b = writeBatch(db);
+    b.set(doc(db, 'rooms', room.id, 'invites', code), {
+      name: m.name, color: m.color, pid: m.pid, claimedBy: null, createdBy: session.user.uid, createdAt: serverTimestamp(),
+      replaces: m.inviteCode, ...(old.meetId ? { meetId: old.meetId } : {}),
+    });
+    b.delete(doc(db, 'rooms', room.id, 'invites', m.inviteCode));
+    try { await b.commit(); return code; } catch (e) { if (attempt === 2) throw e; }
   }
   return null;
 }
@@ -732,9 +749,9 @@ export async function draw(kind, candidates) {
 const meetRef = () => doc(db, 'rooms', room.id, 'meetups', meetup.id);
 const currentResult = () => ({ date: '', placeId: '', placeTitle: '', placeUrl: '', ...(meetup.data.result || {}) });
 
-/** date '' clears the decision. */
-export async function decideDate(date) {
-  await updateDoc(meetRef(), { result: { ...currentResult(), date: date || '' } });
+/** date '' clears the decision (and its time). time: "HH:MM" or '' for no set time. */
+export async function decideDate(date, time = '') {
+  await updateDoc(meetRef(), { result: { ...currentResult(), date: date || '', time: date ? time : '' } });
 }
 
 /** placeId '' clears the decision. The title and link are copied so history survives a deleted place. */

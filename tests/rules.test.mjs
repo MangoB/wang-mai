@@ -27,6 +27,7 @@ const nobody = () => env.unauthenticatedContext().firestore();
 const ROOM = 'room1';
 const CODE = 'K7QX2M';
 const GUEST_CODE = 'HX4P9KTW';
+const MOS_PID = 'g_' + GUEST_CODE; // a personal link's pid comes from its code
 
 async function createRoom(db, uid, { roomId = ROOM, code = CODE } = {}) {
   await setDoc(doc(db, 'users', uid), { name: 'Owner', color: 1, roomCount: 0, rooms: [], createdAt: serverTimestamp() });
@@ -48,7 +49,7 @@ async function joinAsMember(db, uid, code = CODE) {
 
 async function createInvite(db, hostUid, code = GUEST_CODE) {
   return setDoc(doc(db, 'rooms', ROOM, 'invites', code), {
-    name: 'มอส', color: 2, pid: 'pid_mos_000000000000000', claimedBy: null, createdBy: hostUid, createdAt: serverTimestamp(),
+    name: 'มอส', color: 2, pid: 'g_' + code, claimedBy: null, createdBy: hostUid, createdAt: serverTimestamp(),
   });
 }
 
@@ -56,7 +57,7 @@ async function claimInvite(db, uid, code = GUEST_CODE) {
   const b = writeBatch(db);
   b.update(doc(db, 'rooms', ROOM, 'invites', code), { claimedBy: uid });
   b.set(doc(db, 'rooms', ROOM, 'members', uid), {
-    name: 'มอส', color: 2, kind: 'guest', role: 'participant', status: 'active', pid: 'pid_mos_000000000000000', inviteCode: code, joinedAt: serverTimestamp(),
+    name: 'มอส', color: 2, kind: 'guest', role: 'participant', status: 'active', pid: 'g_' + code, inviteCode: code, joinedAt: serverTimestamp(),
   });
   return b.commit();
 }
@@ -149,7 +150,7 @@ test('guest cannot pick another name than the invite', async () => {
   const b = writeBatch(db);
   b.update(doc(db, 'rooms', ROOM, 'invites', GUEST_CODE), { claimedBy: 'g1' });
   b.set(doc(db, 'rooms', ROOM, 'members', 'g1'), {
-    name: 'Someone else', color: 2, kind: 'guest', role: 'participant', status: 'active', pid: 'pid_mos_000000000000000', inviteCode: GUEST_CODE, joinedAt: serverTimestamp(),
+    name: 'Someone else', color: 2, kind: 'guest', role: 'participant', status: 'active', pid: MOS_PID, inviteCode: GUEST_CODE, joinedAt: serverTimestamp(),
   });
   await assertFails(b.commit());
 });
@@ -159,6 +160,38 @@ test('only hosts create invites; participants cannot list them', async () => {
   await joinAsMember(google('nat'), 'nat');
   await assertFails(createInvite(google('nat'), 'nat', 'AAAAAAAA'));
   await assertSucceeds(createInvite(google('owner'), 'owner'));
+});
+
+test("a personal link's pid comes from its code, so nobody can pose as someone else", async () => {
+  await createRoom(google('owner'), 'owner');
+  const db = google('owner');
+  const inv = (code, pid) => setDoc(doc(db, 'rooms', ROOM, 'invites', code), {
+    name: 'x', color: 1, pid, claimedBy: null, createdBy: 'owner', createdAt: serverTimestamp(),
+  });
+  await assertFails(inv('AAAAAAAA', 'owner')); // the owner's own pid
+  await assertFails(inv('AAAAAAAA', 'g_BBBBBBBB')); // another link's pid
+  await assertSucceeds(inv('AAAAAAAA', 'g_AAAAAAAA'));
+});
+
+test('a host reissues a lost link: same pid, the old link is gone in the same batch', async () => {
+  await createRoom(google('owner'), 'owner');
+  await joinAsMember(google('nat'), 'nat');
+  await createInvite(google('owner'), 'owner');
+  await claimInvite(guest('mos'), 'mos');
+  const reissue = (uid, keepOld = false, pid = MOS_PID) => {
+    const db = google(uid);
+    const b = writeBatch(db);
+    b.set(doc(db, 'rooms', ROOM, 'invites', 'NEWCQDE2'), {
+      name: 'มอส', color: 2, pid, claimedBy: null, createdBy: uid, createdAt: serverTimestamp(), replaces: GUEST_CODE,
+    });
+    if (!keepOld) b.delete(doc(db, 'rooms', ROOM, 'invites', GUEST_CODE));
+    return b.commit();
+  };
+  await assertFails(reissue('nat')); // members can't
+  await assertFails(reissue('owner', true)); // the old link must go
+  await assertFails(reissue('owner', false, 'owner')); // must be the same person
+  await assertSucceeds(reissue('owner'));
+  await assertFails(getDoc(doc(guest('mos'), 'rooms', ROOM))); // the old device lost access
 });
 
 // ------------------------------------------------------------------ moderation
@@ -193,7 +226,7 @@ test('gang members start meetups in their own name; meetup-only guests cannot', 
   await createInvite(google('owner'), 'owner');
   await claimInvite(guest('mos'), 'mos');
   await updateDoc(doc(google('owner'), 'rooms', ROOM, 'members', 'mos'), { meetId: 'm1' });
-  await assertFails(createMeetup(guest('mos'), 'm3', 'pid_mos_000000000000000'));
+  await assertFails(createMeetup(guest('mos'), 'm3', MOS_PID));
 });
 
 test('a meetup may ask about a range of days, set when it starts', async () => {
@@ -224,6 +257,11 @@ test('the meetup creator runs their own meetup only; hosts run every meetup', as
   await assertFails(updateDoc(at(google('nat'), 'theirs'), { title: 'ของฉัน' }));
   await assertFails(updateDoc(at(google('pim'), 'mine'), { status: 'done' }));
   await assertFails(updateDoc(at(google('nat'), 'mine'), { result: { ...decided, extra: 1 } }));
+  // An optional time, "HH:MM" 24-hour.
+  await assertSucceeds(updateDoc(at(google('nat'), 'mine'), { result: { ...decided, time: '18:30' } }));
+  await assertSucceeds(updateDoc(at(google('nat'), 'mine'), { result: { ...decided, time: '' } }));
+  await assertFails(updateDoc(at(google('nat'), 'mine'), { result: { ...decided, time: '24:00' } }));
+  await assertFails(updateDoc(at(google('nat'), 'mine'), { result: { ...decided, time: '6:30 PM' } }));
 
   await setDoc(doc(google('pim'), 'rooms', ROOM, 'meetups', 'mine', 'avail', 'pim'),
     { dates: '2026-11-28', voteDates: '', votePlaces: [], hidden: false, updatedAt: serverTimestamp() });
@@ -236,7 +274,7 @@ test('the meetup creator runs their own meetup only; hosts run every meetup', as
 
   // Guests of their own meetup, but not of someone else's, and not into the whole gang.
   const inv = (code, meetId) => setDoc(doc(google('nat'), 'rooms', ROOM, 'invites', code), {
-    name: 'ต้น', color: 3, pid: 'pid_ton_000000000000000', claimedBy: null, createdBy: 'nat', createdAt: serverTimestamp(), ...(meetId ? { meetId } : {}),
+    name: 'ต้น', color: 3, pid: 'g_' + code, claimedBy: null, createdBy: 'nat', createdAt: serverTimestamp(), ...(meetId ? { meetId } : {}),
   });
   await assertSucceeds(inv('AAAAAAAA', 'mine'));
   await assertFails(inv('BBBBBBBB', 'theirs'));
@@ -356,9 +394,9 @@ test('members list meetups; a meetup-only guest sees and edits just that meetup'
   const db = guest('mos');
   const entry = { dates: '2026-11-14', voteDates: '', votePlaces: [], hidden: false, updatedAt: serverTimestamp() };
   await assertSucceeds(getDoc(doc(db, 'rooms', ROOM, 'meetups', 'm1')));
-  await assertSucceeds(setDoc(doc(db, 'rooms', ROOM, 'meetups', 'm1', 'avail', 'pid_mos_000000000000000'), entry));
+  await assertSucceeds(setDoc(doc(db, 'rooms', ROOM, 'meetups', 'm1', 'avail', MOS_PID), entry));
   await assertFails(getDoc(doc(db, 'rooms', ROOM, 'meetups', 'm2')));
-  await assertFails(setDoc(doc(db, 'rooms', ROOM, 'meetups', 'm2', 'avail', 'pid_mos_000000000000000'), entry));
+  await assertFails(setDoc(doc(db, 'rooms', ROOM, 'meetups', 'm2', 'avail', MOS_PID), entry));
   await assertFails(getDocs(collection(db, 'rooms', ROOM, 'meetups')));
   await assertSucceeds(getDoc(doc(db, 'rooms', ROOM)));
 });
@@ -381,7 +419,7 @@ test('an invite scoped to a meetup gives a member doc with the same scope', asyn
   const b = writeBatch(db);
   b.update(doc(db, 'rooms', ROOM, 'invites', GUEST_CODE), { claimedBy: 'mos' });
   b.set(doc(db, 'rooms', ROOM, 'members', 'mos'), {
-    name: 'มอส', color: 2, kind: 'guest', role: 'participant', status: 'active', pid: 'pid_mos_000000000000000', inviteCode: GUEST_CODE, joinedAt: serverTimestamp(), meetId: 'm1',
+    name: 'มอส', color: 2, kind: 'guest', role: 'participant', status: 'active', pid: MOS_PID, inviteCode: GUEST_CODE, joinedAt: serverTimestamp(), meetId: 'm1',
   });
   await assertSucceeds(b.commit());
 });

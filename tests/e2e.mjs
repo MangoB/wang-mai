@@ -1,6 +1,6 @@
 // End-to-end smoke test: real browser, real UI, Firebase Emulator (never production).
 // Run with:  npm run test:e2e   (starts the emulators and a static server)
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -54,6 +54,16 @@ const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
 
+// Screens for a human to look at (uploaded by CI): light and dark.
+mkdirSync('e2e-shots', { recursive: true });
+const shot = async (name) => {
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({ path: 'e2e-shots/' + name + '-' + scheme + '.png', fullPage: true });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+};
+
 const step = async (name, fn) => {
   process.stdout.write('• ' + name + ' … ');
   await fn();
@@ -64,6 +74,16 @@ try {
   await step('guest joins with a personal link', async () => {
     await page.goto(BASE + '/#j-' + ROOM_CODE + '-' + GUEST_CODE);
     await page.getByRole('heading', { name: 'แก๊งมหาลัย' }).waitFor({ timeout: 15000 });
+  });
+
+  await step('home puts the meetup waiting on me first, and the meetup says what to do', async () => {
+    await page.goto(BASE + '/#');
+    await page.getByRole('heading', { name: /ถึงตาคุณ/ }).waitFor({ timeout: 15000 });
+    await shot('1-home');
+    await page.getByRole('link', { name: /ข้าวเย็นปลายปี.*ยังไม่ได้ลงวันว่าง · ขาดคุณคนเดียว.*ลงวันว่าง/ }).click();
+    await page.getByText('แตะวันที่คุณว่างบนปฏิทิน หรือลงทีละหลายวัน').waitFor({ timeout: 10000 });
+    await shot('2-meetup-my-turn');
+    await page.goto(BASE + '/#r-' + ROOM);
   });
 
   await step('opens the meetup and marks a free day', async () => {
@@ -80,6 +100,7 @@ try {
       void y;
     }
     await page.getByText(/ว่างครบแก๊ง 2 วัน/).waitFor({ timeout: 10000 });
+    await page.getByText(/โหวตวันที่อยากไปที่สุด/).waitFor(); // the next step moved on
     await page.waitForTimeout(1500);
     await env.withSecurityRulesDisabled(async (ctx) => {
       const s = await getDoc(doc(ctx.firestore(), 'rooms', ROOM, 'meetups', MEET, 'avail', 'g_sai000000000000000000'));
@@ -97,6 +118,8 @@ try {
 
   await step('a gang member starts a meetup with ถามว่าว่างไหม? and runs it', async () => {
     await page.goto(BASE + '/#r-' + ROOM);
+    await page.getByRole('button', { name: 'ถามว่าว่างไหม?' }).waitFor({ timeout: 10000 });
+    await shot('3-gang');
     await page.getByRole('button', { name: 'ถามว่าว่างไหม?' }).click();
     await page.getByLabel('ชื่อนัด').fill('ทริปทะเล');
     await page.getByRole('button', { name: 'ถามเลย' }).click();
@@ -105,6 +128,12 @@ try {
     await page.getByRole('button', { name: 'ปิด', exact: true }).click();
     await page.getByRole('heading', { name: 'ทริปทะเล' }).waitFor();
     await page.getByRole('button', { name: /ยังไม่ได้เลือกวัน/ }).waitFor(); // the creator runs their own meetup: the summary is tappable
+    await page.getByText(/นัดนี้ถามวัน/).waitFor(); // asked about a range of days (default: within 2 months)
+    await page.getByText(/ลงวันว่างแล้ว 0 จาก/).waitFor(); // my days from the other meetup did not come along
+    await page.getByRole('button', { name: 'ลงทีละหลายวัน' }).click();
+    await page.getByRole('button', { name: 'ว่างทุกวัน', exact: true }).click();
+    await page.getByText('ลงว่างทุกวันแล้ว แตะวันที่ไม่ว่างเพื่อเอาออก').waitFor();
+    await shot('5-meetup-all-days');
   });
 
   await step('co-host draws a date, decides the day, renames and closes', async () => {
@@ -123,8 +152,11 @@ try {
     await page.getByRole('dialog').getByRole('button', { name: 'สรุปวันนี้' }).click();
     await page.getByRole('button', { name: /ยังไม่ได้เลือกสถานที่/ }).waitFor({ timeout: 10000 });
     await env.withSecurityRulesDisabled(async (ctx) => {
-      const s = await getDoc(doc(ctx.firestore(), 'rooms', ROOM, 'meetups', MEET));
+      const fs = ctx.firestore();
+      const s = await getDoc(doc(fs, 'rooms', ROOM, 'meetups', MEET));
       assert.ok([keyAfter(2), keyAfter(3)].includes(s.data().result.date), 'decided day is one of the drawn candidates');
+      const a = await getDoc(doc(fs, 'rooms', ROOM, 'meetups', MEET, 'avail', 'g_sai000000000000000000'));
+      assert.equal(a.data().dates, [keyAfter(2), keyAfter(3)].sort().join(','), 'marking every day in the other meetup left this one alone');
       assert.equal(s.data().status, 'open');
     });
 
@@ -133,9 +165,12 @@ try {
     await page.getByRole('button', { name: 'บันทึก', exact: true }).click();
     await page.getByRole('heading', { name: 'ข้าวเย็นส่งท้ายปี' }).waitFor({ timeout: 10000 });
 
-    await page.getByRole('button', { name: 'ปิดนัด', exact: true }).click();
-    await page.getByRole('button', { name: 'เปิดนัดอีกครั้ง' }).waitFor({ timeout: 10000 });
-    await page.getByText('นัดสำเร็จ 🎉').waitFor();
+    // The day is decided, so closing is now the co-host's next step (the ⋯ menu has it too).
+    await page.getByRole('region', { name: 'ขั้นต่อไป' }).getByRole('button', { name: 'ปิดนัด', exact: true }).click();
+    await page.getByText('นัดสำเร็จ 🎉').waitFor({ timeout: 10000 });
+    await page.getByTitle('เมนูนัด').click();
+    await page.getByRole('button', { name: 'เปิดนัดอีกครั้ง' }).waitFor();
+    await shot('4-meetup-done');
   });
 
   await step('no errors in the browser console', async () => {

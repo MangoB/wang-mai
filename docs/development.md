@@ -12,7 +12,7 @@ src/
   components/              NavMenu, CalendarPanel, PlacesPanel, DrawPanel, AskSheet, SendSheet, DecideSheet, ProfileForm, EditableTitle
   lib/                     dates, maps, codes (สุ่มรหัส), palette (สีประจำตัว 12 สี), share (ส่ง/คัดลอก) ไม่มี dependency
   style.css                design tokens ตาม docs/design-system.md
-firestore.rules            rules ทั้งหมด (v1 people/places อ่านได้อย่างเดียว)
+firestore.rules            rules ทั้งหมด (ไม่มี rule = ปฏิเสธ)
 tests/rules.test.mjs       ทดสอบ rules บน emulator
 tests/lib.test.mjs         ทดสอบฟังก์ชันใน lib ด้วย node
 tests/e2e.mjs              ทดสอบผ่านเบราว์เซอร์จริง (Playwright + emulator)

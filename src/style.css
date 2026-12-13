@@ -60,6 +60,7 @@ h2 { font-size: 17px; font-weight: 600; }
 .btn.danger { color: var(--danger); border-color: var(--danger); }
 .btn.gold { border: 1.5px solid var(--gold); color: var(--gold-ink); background: var(--gold-soft); }
 .btn.sm { min-height: 36px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
+.btn.outline { border: 1.5px solid var(--ink); background: transparent; }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .icon-btn { width: 44px; height: 44px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
@@ -71,11 +72,13 @@ textarea.input { padding: 10px 14px; min-height: 72px; resize: vertical; }
 .err { color: var(--danger); font-size: 13px; margin: 0; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--line); border-radius: 12px; padding: 4px; gap: 4px; }
 .seg button { min-height: 38px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); cursor: pointer; }
-.seg button[aria-selected="true"] { background: var(--card); color: var(--ink); font-weight: 600; }
+.seg button[aria-selected="true"], .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); font-weight: 600; }
 
 /* person stickers */
 .chip { width: 22px; height: 22px; border-radius: 4px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; flex: none; }
 .chip.lg { width: 28px; height: 28px; font-size: 13px; border-radius: 5px; }
+.chip.gap { border: 1.5px dashed var(--ink-2); background: transparent; }
+.chip.gap.me { border: 2px dashed var(--ink); box-shadow: none; }
 .chip.me { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
 .chips { display: flex; gap: 3px; flex-wrap: wrap; }
 .sq { width: 8px; height: 8px; border-radius: 2px; flex: none; }
@@ -91,6 +94,9 @@ textarea.input { padding: 10px 14px; min-height: 72px; resize: vertical; }
 .day { position: relative; min-height: 66px; border-radius: var(--r-cell); border: 1px solid var(--line); background: var(--card); padding: 5px; display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; text-align: left; cursor: pointer; min-width: 0; }
 .day.some { background: var(--sunk); }
 .day.near { border: 1.5px dashed var(--ink); background: var(--card); }
+.wd-btn { border: 0; background: transparent; border-radius: 8px; min-height: 40px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.wd-btn:hover { background: var(--sunk); color: var(--ink); }
+.day { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .day.past { opacity: .4; cursor: default; }
 .day.blank { border: 0; background: transparent; cursor: default; }
 .day.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -215,3 +221,34 @@ button.sum-item { cursor: pointer; text-decoration: underline dotted var(--ink-2
 .cal-head .icon-btn { width: 34px; height: 34px; }
 .m-short { display: none; }
 @media (max-width: 520px) { .sum-hint, .m-long { display: none; } .m-short { display: inline; } }
+
+/* next step (3.1): one filled button per screen = my most urgent move */
+.turn-h { font-family: var(--f-display); font-size: 20px; line-height: 1.3; display: flex; align-items: center; gap: 8px; }
+.turn-h .count { font-family: var(--f-body); font-size: 13px; font-weight: 600; background: var(--ink); color: var(--on-ink); border-radius: 999px; padding: 0 9px; line-height: 1.6; }
+.turn-card { background: var(--card); border: 1.5px solid var(--ink); border-radius: var(--r-sheet); padding: 14px; display: flex; flex-direction: column; gap: 10px; text-decoration: none; color: inherit; min-width: 0; }
+.turn-card:hover { background: var(--sunk); }
+.ask-card { border: 1.5px dashed var(--ink-2); border-radius: var(--r-sheet); background: transparent; padding: 12px 14px; display: flex; align-items: center; gap: 12px; cursor: pointer; text-align: left; width: 100%; }
+.ask-card:hover { background: var(--card); }
+.ask-card .sub { color: var(--ink-2); }
+.ask-plus { width: 40px; height: 40px; border-radius: var(--r-control); border: 1.5px solid currentColor; display: grid; place-items: center; flex: none; }
+.ask-card.lead { border: 0; background: var(--ink); color: var(--on-ink); padding: 16px 18px; }
+.ask-card.lead .sub { color: var(--on-ink-2); }
+.ask-card.lead:hover { filter: brightness(1.12); }
+.wait-row { display: flex; align-items: center; gap: 10px; padding: 12px 16px; text-decoration: none; color: inherit; }
+.wait-row + .wait-row { border-top: 1px solid var(--line); }
+.wait-row:hover { background: var(--sunk); }
+.steps { display: flex; align-items: center; gap: 6px; font-size: 13px; flex-wrap: wrap; }
+.steps .dot { width: 14px; height: 14px; border-radius: 3px; background: var(--line); flex: none; }
+.steps .dot.now { background: transparent; border: 2px solid var(--ink); }
+.steps .dot.did { background: var(--ink); }
+.steps .bar { width: 16px; height: 1.5px; background: var(--line); }
+.steps .later { color: var(--ink-2); }
+.menu { position: relative; }
+.menu > summary { list-style: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(10, 14, 30, .18); }
+.menu-pop > * { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left; text-decoration: none; color: inherit; font-weight: 500; }
+.menu-pop > *:hover { background: var(--sunk); }
+.menu-pop .danger { color: var(--danger); }
+.menu-pop hr { min-height: 0; padding: 0; margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
+.linklike { border: 0; background: transparent; padding: 6px 0; min-height: 32px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; color: inherit; font-weight: 600; }

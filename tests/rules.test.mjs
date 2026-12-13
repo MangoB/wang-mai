@@ -67,15 +67,13 @@ async function createMeetup(db, id = 'm1', by = 'owner') {
   });
 }
 
-// ------------------------------------------------------------------ v1
+// ------------------------------------------------------------------ v1 (removed)
 
-test('v1 is read-only after the move to v2', async () => {
-  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'people', 'p74657374'), { name: 'test', dates: [], voteDates: [], votePlaces: [] }));
+test('the old v1 collections are closed', async () => {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'people', 'p74657374'), { name: 'test' }));
   const db = nobody();
-  await assertSucceeds(getDoc(doc(db, 'people', 'p74657374')));
-  await assertFails(setDoc(doc(db, 'people', 'p74657374'), { name: 'test', dates: ['2026-11-07'], voteDates: [], votePlaces: [], updatedAt: 1 }));
-  await assertFails(deleteDoc(doc(db, 'people', 'p74657374')));
-  await assertFails(setDoc(doc(db, 'places', 'x'), { title: 'a', url: '', by: 'a', byKey: 'p61' }));
+  await assertFails(getDoc(doc(db, 'people', 'p74657374')));
+  await assertFails(setDoc(doc(db, 'places', 'x'), { title: 'a' }));
 });
 
 // ------------------------------------------------------------------ rooms
@@ -196,6 +194,19 @@ test('gang members start meetups in their own name; meetup-only guests cannot', 
   await claimInvite(guest('mos'), 'mos');
   await updateDoc(doc(google('owner'), 'rooms', ROOM, 'members', 'mos'), { meetId: 'm1' });
   await assertFails(createMeetup(guest('mos'), 'm3', 'pid_mos_000000000000000'));
+});
+
+test('a meetup may ask about a range of days, set when it starts', async () => {
+  await createRoom(google('owner'), 'owner');
+  const db = google('owner');
+  const base = { title: 'ข้าวเย็น', status: 'open', result: null, drawCount: { date: 0, place: 0 }, createdBy: 'owner', createdAt: serverTimestamp() };
+  const at = (id) => doc(db, 'rooms', ROOM, 'meetups', id);
+  await assertSucceeds(setDoc(at('r1'), { ...base, range: { from: '2027-01-01', to: '2027-01-31' } }));
+  await assertFails(setDoc(at('r2'), { ...base, range: { from: '2027-02-01', to: '2027-01-31' } }));
+  await assertFails(setDoc(at('r3'), { ...base, range: { from: '2027-01-01' } }));
+  await assertFails(setDoc(at('r4'), { ...base, range: { from: '1/1/2027', to: '2027-01-31' } }));
+  await assertFails(setDoc(at('r5'), { ...base, range: { from: '2027-01-01', to: '2027-01-31', x: 1 } }));
+  await assertFails(updateDoc(at('r1'), { range: { from: '2027-01-01', to: '2027-03-31' } }));
 });
 
 test('the meetup creator runs their own meetup only; hosts run every meetup', async () => {

@@ -85,12 +85,12 @@ config ของ Firebase อยู่ในหน้าเว็บ ซ่อ�
 
 - [x] API key ของ Firebase ใช้ได้เฉพาะ `mangob.github.io` และ `wang-mai.firebaseapp.com` (ไม่มี localhost)
 - [x] Auth: Google + Anonymous, Authorized domains ไม่มี localhost
-- [x] App Check (reCAPTCHA Enterprise, key เฉพาะ `mangob.github.io`, token อายุ 12 ชั่วโมง) ลงทะเบียนและส่ง token จาก v1/v2
-- [x] rules v1 + v2 ผ่านชุดทดสอบบน emulator
-- [ ] Enforce App Check (Firestore + Auth) หลังดูกราฟ
+- [x] App Check (reCAPTCHA Enterprise, key เฉพาะ `mangob.github.io`, token อายุ 12 ชั่วโมง) ลงทะเบียนและส่ง token
+- [x] rules ผ่านชุดทดสอบบน emulator
+- [x] Enforce App Check (Firestore + Auth) — 14 ธ.ค. 2026
 - [x] `admins/{uid}` ของเจ้าของ
-- [x] ย้ายนัดแรกเข้า v2 แล้วปิดการเขียน `people`/`places`
-- [ ] รูปสถานที่ผ่านโปรเจกต์แผนที่แยก (Phase 4)
+- [x] ย้ายนัดแรกเข้า v2 แล้วลบ `people`/`places` (14 ธ.ค. 2026)
+- [ ] รูปสถานที่ผ่านโปรเจกต์แผนที่แยก (Phase 5)
 
 ## กฎถาวร
 

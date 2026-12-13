@@ -2,6 +2,13 @@
 
 Read `docs/development.md` first: file layout, local emulator setup, tests. Scope: `docs/requirements.md`; status: `docs/roadmap.md`.
 
+## How the owner wants work done (every time, without being reminded)
+- Review the plan first and assume the owner's ideas may have blind spots. Research the web for current facts, recommendations and fresh approaches.
+- Score each source by credibility (tiers in `docs/research/2026-12-review.md`) and weight emphasis accordingly.
+- Use the relevant skills; for big reviews, use a small team of agents (e.g. UX research, UI audit, tech review).
+- Look for strong design examples so the result follows principles without being generic or dull. Visual hierarchy rules: `docs/design-system.md`.
+- Order: settle the flow → canvas (Design artifact "ว่างไหม") → code. Once a review passes, start the next phase.
+
 ## Git
 - `main` holds finished, tested work only. Work on a branch; merge into `main` as one clean commit per feature.
 - Drafts, mockups and experiments stay off `main`.

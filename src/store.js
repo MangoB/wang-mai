@@ -11,6 +11,7 @@ import { db, auth } from './firebase.js';
 import { pickColor } from './lib/palette.js';
 import { newRoomCode, newGuestCode, newPid, isRoomCode, isGuestCode } from './lib/codes.js';
 import { keyOfDate, startOfToday } from './lib/dates.js';
+import { nextStep, byUrgency } from './lib/next-step.js';
 
 export const today = startOfToday();
 export const todayKey = keyOfDate(today);
@@ -469,10 +470,12 @@ export async function deleteRoom() {
 
 // ------------------------------------------------------------------ meetups
 /** Any gang member starts a meetup ("ถามว่าว่างไหม?") and runs it. */
-export async function createMeetup(roomId, title) {
+/** range = { from, to } ("YYYY-MM-DD"): the days the meetup asks about; the calendar shows only those. */
+export async function createMeetup(roomId, title, range) {
   const me = (await getDoc(doc(db, 'rooms', roomId, 'members', session.user.uid))).data();
   const r = await addDoc(collection(db, 'rooms', roomId, 'meetups'), {
     title, status: 'open', result: null, drawCount: { date: 0, place: 0 }, createdBy: me.pid, createdAt: serverTimestamp(),
+    ...(range ? { range } : {}),
   });
   return r.id;
 }
@@ -485,6 +488,7 @@ function stopMeetup() {
   while (meetUnsubs.length) meetUnsubs.pop()();
   flushNow();
   Object.assign(meetup, { id: '', data: null, avail: [], places: [], draws: [], loaded: false });
+  Object.assign(mine, { dates: [], voteDates: [], votePlaces: [], hidden: false }); // never carry my days into the next meetup
 }
 
 export function openMeetup(roomId, meetId) {
@@ -500,7 +504,8 @@ export function openMeetup(roomId, meetId) {
   }, fail));
   meetUnsubs.push(onSnapshot(collection(db, ...base, 'avail'), (s) => {
     meetup.avail = s.docs.map((d) => ({ pid: d.id, ...d.data() }));
-    if (!dirty && !saving) syncMine();
+    availCache[roomId + '/' + meetId] = meetup.avail; // Home and Gang show the fresh status on the way back
+    if (!dirty) syncMine();
   }, fail));
   meetUnsubs.push(onSnapshot(query(collection(db, ...base, 'places'), orderBy('createdAt', 'asc')), (s) => {
     meetup.places = s.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -511,7 +516,7 @@ export function openMeetup(roomId, meetId) {
 }
 
 // Re-read my saved entry once I know which person I am in this room.
-watch(() => myMember.value && myMember.value.pid, () => { if (!dirty && !saving) syncMine(); });
+watch(() => myMember.value && myMember.value.pid, () => { if (!dirty) syncMine(); });
 
 /** Set right after "ถามว่าว่างไหม?" creates a meetup, so its page opens "ส่งให้เพื่อน". */
 export const askedMeetup = ref('');
@@ -533,7 +538,7 @@ function syncMine() {
   mine.hidden = a ? !!a.hidden : false;
 }
 
-let saveTimer = null; let saving = false; let dirty = false;
+let saveTimer = null; let saving = 0; let dirty = false;
 export const saveState = ref('');
 function queueSave() {
   dirty = true;
@@ -542,27 +547,27 @@ function queueSave() {
   saveTimer = setTimeout(flush, 500);
 }
 function flushNow() { if (dirty) { clearTimeout(saveTimer); flush(); } }
-async function flush() {
+/** Write my entry for the meetup on screen, snapshotted now (so leaving a meetup never mixes two). The client sends writes in order. */
+function flush() {
   const me = myMember.value;
-  if (saving || !me || !meetup.id) return;
-  saving = true;
-  let ok = true;
-  while (dirty) {
-    dirty = false;
-    try {
-      await setDoc(doc(db, 'rooms', room.id, 'meetups', meetup.id, 'avail', me.pid), {
-        dates: [...mine.dates].sort().join(','),
-        voteDates: [...mine.voteDates].sort().join(','),
-        votePlaces: [...mine.votePlaces],
-        // Keep whatever "ไม่ไปรอบนี้" says right now: a host may have changed it since this page loaded.
-        hidden: !!(meetup.avail.find((x) => x.pid === me.pid) || {}).hidden,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (e) { ok = false; say(explain(e), 'error'); }
-  }
-  saving = false;
-  saveState.value = ok ? 'บันทึกแล้ว' : '';
-  if (ok) setTimeout(() => { if (!dirty && !saving) saveState.value = ''; }, 1500);
+  if (!dirty || !me || !meetup.id) return;
+  dirty = false;
+  const target = doc(db, 'rooms', room.id, 'meetups', meetup.id, 'avail', me.pid);
+  const data = {
+    dates: [...mine.dates].sort().join(','),
+    voteDates: [...mine.voteDates].sort().join(','),
+    votePlaces: [...mine.votePlaces],
+    // Keep whatever "ไม่ไปรอบนี้" says right now: a host may have changed it since this page loaded.
+    hidden: !!(meetup.avail.find((x) => x.pid === me.pid) || {}).hidden,
+    updatedAt: serverTimestamp(),
+  };
+  saving++;
+  setDoc(target, data)
+    .then(() => {
+      saveState.value = 'บันทึกแล้ว';
+      setTimeout(() => { if (!dirty && !saving) saveState.value = ''; }, 1500);
+    }, (e) => { saveState.value = ''; say(explain(e), 'error'); })
+    .finally(() => { saving--; });
 }
 window.addEventListener('pagehide', flushNow);
 
@@ -765,7 +770,8 @@ export async function loadHome() {
         meetups = q.docs.map((d) => ({ id: d.id, ...d.data() }));
       }
       const gang = members.filter((m) => !m.meetId);
-      return { id, name: rs.data().name, role: me.role, guestOf: me.meetId || '', me, gang, meetups };
+      await loadAvail(id, meetups.filter((m) => m.status === 'open').map((m) => m.id));
+      return { id, name: rs.data().name, role: me.role, guestOf: me.meetId || '', me, gang, members, meetups };
     } catch { return null; } // removed, blocked or deleted: skip
   }));
   home.gangs = gangs.filter(Boolean);
@@ -773,8 +779,47 @@ export async function loadHome() {
   home.loaded = true;
 }
 
-/** Open meetups across all my gangs, newest first. */
-export const recentMeetups = computed(() => home.gangs
-  .flatMap((g) => g.meetups.filter((m) => m.status === 'open').map((m) => ({ ...m, gangId: g.id, gangName: g.name })))
-  .sort((a, b) => ((b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0) - (a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0))));
+// ----- what to do next in each open meetup -----
+/** Saved entries per open meetup ('gang/meetup' → avail[]), read once for Home and Gang; the open meetup keeps it live. */
+const availCache = reactive({});
+export async function loadAvail(roomId, meetIds) {
+  await Promise.all(meetIds.map(async (id) => {
+    try {
+      const s = await getDocs(collection(db, 'rooms', roomId, 'meetups', id, 'avail'));
+      availCache[roomId + '/' + id] = s.docs.map((d) => ({ pid: d.id, ...d.data() }));
+    } catch { /* not allowed to read it (e.g. removed): no status */ }
+  }));
+}
+
+/** Next step for me in meetup m of a gang, given that gang's people and my member doc. */
+function stepIn(gangId, m, members, me) {
+  const roster = members.filter((p) => !p.meetId || p.meetId === m.id);
+  const canRun = !me.meetId && (['owner', 'cohost'].includes(me.role) || m.createdBy === me.pid);
+  return nextStep({ m, roster, avail: availCache[gangId + '/' + m.id] || [], me: me.pid, canRun });
+}
+
+/** Open meetups across all my gangs: my moves first, then those waiting on others. */
+export const homeMeetups = computed(() => byUrgency(home.gangs.flatMap((g) => g.meetups
+  .filter((m) => m.status === 'open')
+  .map((m) => ({ m, gangId: g.id, gangName: g.name, step: stepIn(g.id, m, g.members, g.me) })))));
+
+/** The open gang's meetups, the same way. */
+export const gangMeetups = computed(() => {
+  const me = myMember.value;
+  if (!me) return [];
+  return byUrgency(room.meetups.filter((m) => m.status === 'open')
+    .map((m) => ({ m, gangId: room.id, gangName: room.data && room.data.name, step: stepIn(room.id, m, people.value, me) })));
+});
+watch(() => room.id + ':' + room.meetups.filter((m) => m.status === 'open').map((m) => m.id).join(','), () => {
+  if (room.id) loadAvail(room.id, room.meetups.filter((m) => m.status === 'open' && !availCache[room.id + '/' + m.id]).map((m) => m.id));
+});
+
+/** My next step in the meetup on screen, with my unsaved edits counted. */
+export const meetupStep = computed(() => {
+  const me = myMember.value;
+  if (!me || !meetup.data) return null;
+  const avail = [...meetup.avail.filter((a) => a.pid !== me.pid),
+    { pid: me.pid, dates: mine.dates, voteDates: mine.voteDates, hidden: meetup.avail.some((a) => a.pid === me.pid && a.hidden) }];
+  return nextStep({ m: meetup.data, roster: meetRoster.value, avail, me: me.pid, canRun: canRun.value });
+});
 

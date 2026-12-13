@@ -1,9 +1,9 @@
-import { reactive, ref, computed } from 'vue';
+import { reactive, ref, computed, watch } from 'vue';
 import {
-  WD, MSHORT, keyOfDate, parseKey, datesMatching, fmtShort, fmtLong, monthTitle,
+  WD, WD_LONG, MSHORT, keyOfDate, parseKey, datesMatching, fmtShort, fmtLong, fmtRange, monthTitle,
 } from '../lib/dates.js';
 import {
-  today, todayKey, mine, meetPeople, myMember, freeByDate, goldDates, topDates, isOpen, toggleDate, setDates, toggleVote, say,
+  today, todayKey, meetup, mine, meetPeople, myMember, freeByDate, goldDates, topDates, isOpen, toggleDate, setDates, toggleVote, say,
 } from '../store.js';
 import { colorOf, chipStyle } from '../lib/palette.js';
 
@@ -16,7 +16,15 @@ export default {
     const selected = ref('');
     const shine = ref('');
 
-    const canPrev = computed(() => view.y > today.getFullYear() || (view.y === today.getFullYear() && view.m > today.getMonth()));
+    // The days this meetup asks about (older meetups have none: any day from today).
+    const range = computed(() => (meetup.data && meetup.data.range) || null);
+    const first = computed(() => (range.value && range.value.from > todayKey ? range.value.from : todayKey));
+    const inRange = (k) => k >= first.value && (!range.value || k <= range.value.to);
+    watch(first, (k) => { const d = parseKey(k); view.y = d.getFullYear(); view.m = d.getMonth(); }, { immediate: true });
+    const ym = (k) => k.slice(0, 7);
+    const viewYm = computed(() => view.y + '-' + String(view.m + 1).padStart(2, '0'));
+    const canPrev = computed(() => viewYm.value > ym(first.value));
+    const canNext = computed(() => !range.value || viewYm.value < ym(range.value.to));
     function shift(n) {
       let m = view.m + n; let y = view.y;
       if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
@@ -35,7 +43,7 @@ export default {
         const k = keyOfDate(new Date(view.y, view.m, d));
         const free = freeByDate.value[k] || [];
         const freePids = new Set(free.map((p) => p.pid));
-        const past = k < todayKey;
+        const past = !inRange(k);
         const gold = !past && total.value > 1 && free.length === total.value;
         const near = !past && total.value > 2 && free.length === total.value - 1;
         const stickers = meetPeople.value
@@ -59,6 +67,7 @@ export default {
 
     function tap(c) {
       if (c.blank || c.past) return;
+      if (Date.now() < paint.quietUntil) return; // the click that ends a drag
       selected.value = c.k;
       if (!isOpen.value) return;
       const wasGold = goldDates.value.includes(c.k);
@@ -71,8 +80,14 @@ export default {
     }
 
     // ----- quick fill -----
-    const end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    const quick = reactive({ open: false, days: [6], from: todayKey, to: keyOfDate(end) });
+    // Presets cover the meetup's days (or the shown month and the next two); the custom form is for anything else.
+    const span = computed(() => {
+      if (range.value) return { from: first.value, to: range.value.to };
+      const s = keyOfDate(new Date(view.y, view.m, 1));
+      return { from: s > todayKey ? s : todayKey, to: keyOfDate(new Date(view.y, view.m + 3, 0)) };
+    });
+    const quick = reactive({ open: false, custom: false, days: [6], from: '', to: '' });
+    watch(span, (s) => { quick.from = s.from; quick.to = s.to; }, { immediate: true });
     const toggleQ = (i) => { const k = quick.days.indexOf(i); if (k >= 0) quick.days.splice(k, 1); else quick.days.push(i); };
     const quickDates = computed(() => datesMatching(quick.from, quick.to, quick.days, today));
     const quickSummary = computed(() => {
@@ -82,12 +97,11 @@ export default {
       return 'ตรงกับ ' + q.length + ' วัน (' + fmtShort(q[0]) + (q.length > 1 ? ' – ' + fmtShort(q[q.length - 1]) : '') + ')';
     });
     function preset(kind) {
-      const s = new Date(view.y, view.m, 1);
-      const from = keyOfDate(s < today ? today : s);
-      const until = (months) => keyOfDate(new Date(view.y, view.m + months, 0));
-      if (kind === 'weekend') { quick.days = [0, 6]; quick.from = from; quick.to = until(1); }
-      if (kind === 'fri') { quick.days = [5]; quick.from = from; quick.to = until(1); }
-      if (kind === 'all3') { quick.days = [0, 1, 2, 3, 4, 5, 6]; quick.from = from; quick.to = until(3); }
+      const days = { all: [0, 1, 2, 3, 4, 5, 6], weekend: [0, 6], friSat: [5, 6] }[kind];
+      const n = setDates(datesMatching(span.value.from, span.value.to, days, today), true);
+      if (!n) return;
+      say(kind === 'all' ? 'ลงว่างทุกวันแล้ว แตะวันที่ไม่ว่างเพื่อเอาออก' : 'ลงวันว่างเพิ่ม ' + n + ' วัน');
+      quick.open = false;
     }
     function apply(add) {
       const n = setDates(quickDates.value, add);
@@ -98,10 +112,63 @@ export default {
     const selFree = computed(() => freeByDate.value[selected.value] || []);
     const selBusy = computed(() => { const f = new Set(selFree.value.map((p) => p.pid)); return meetPeople.value.filter((p) => !f.has(p.pid)); });
 
+    // ----- weekday header: every Saturday (etc.) of the shown month -----
+    function toggleWeekday(i) {
+      const keys = cells.value.filter((c) => !c.blank && !c.past && parseKey(c.k).getDay() === i).map((c) => c.k);
+      if (!keys.length) return;
+      const add = !keys.every((k) => mine.dates.includes(k));
+      if (!setDates(keys, add)) return;
+      say((add ? 'ลงว่าง' : 'เอาออก') + 'ทุกวัน' + WD_LONG[i] + 'ในเดือนนี้ ' + keys.length + ' วัน');
+    }
+
+    // ----- drag to paint several days: a mouse drags at once; a finger holds first so the page still scrolls -----
+    const paint = { pending: '', on: false, add: true, done: new Set(), timer: 0, quietUntil: 0 };
+    const keyAt = (x, y) => {
+      const el = document.elementFromPoint(x, y);
+      const d = el && el.closest('button.day');
+      return d && !d.disabled ? d.dataset.k || '' : '';
+    };
+    function paintAt(k) {
+      if (!k || paint.done.has(k)) return;
+      paint.done.add(k);
+      setDates([k], paint.add);
+    }
+    function startPaint(k) {
+      paint.on = true; paint.add = !mine.dates.includes(k); paint.done = new Set();
+      paintAt(k);
+    }
+    function endPaint() {
+      clearTimeout(paint.timer);
+      if (paint.on) {
+        paint.quietUntil = Date.now() + 500;
+        if (paint.done.size > 1) say((paint.add ? 'ลงวันว่าง ' : 'เอาออก ') + paint.done.size + ' วัน');
+      }
+      paint.on = false; paint.pending = '';
+    }
+    function mouseDown(e, c) { if (e.button === 0 && !c.past && isOpen.value) paint.pending = c.k; }
+    function mouseMove(e) {
+      if (!paint.pending) return;
+      const k = keyAt(e.clientX, e.clientY);
+      if (!paint.on && k && k !== paint.pending) startPaint(paint.pending);
+      if (paint.on) paintAt(k);
+    }
+    function touchStart(c) {
+      if (c.past || !isOpen.value) return;
+      clearTimeout(paint.timer);
+      paint.timer = setTimeout(() => { startPaint(c.k); if (navigator.vibrate) navigator.vibrate(10); }, 350);
+    }
+    function touchMove(e) {
+      if (!paint.on) { clearTimeout(paint.timer); return; } // the finger is scrolling the page
+      e.preventDefault();
+      const t = e.touches[0];
+      paintAt(keyAt(t.clientX, t.clientY));
+    }
+
     function jumpTo(k) { const d = parseKey(k); view.y = d.getFullYear(); view.m = d.getMonth(); selected.value = k; }
 
     return {
-      WD, MSHORT, CROWN, view, canPrev, shift, monthTitle, cells, tap, selected, quick, toggleQ, quickDates, quickSummary, preset, apply,
+      WD, WD_LONG, MSHORT, CROWN, view, canPrev, canNext, shift, range, fmtRange, toggleWeekday,
+      mouseDown, mouseMove, touchStart, touchMove, endPaint, monthTitle, cells, tap, selected, quick, toggleQ, quickDates, quickSummary, preset, apply,
       selFree, selBusy, fmtLong, fmtShort, goldDates, topDates, total, mine, toggleVote, isOpen, chipStyle, myPid, jumpTo,
     };
   },
@@ -122,7 +189,7 @@ export default {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
         </button>
         <h2 class="display" style="font-weight: 600; font-size: 16px; white-space: nowrap"><span class="m-long">{{ monthTitle(view.y, view.m) }}</span><span class="m-short">{{ MSHORT[view.m] + ' ' + (view.y + 543) }}</span></h2>
-        <button class="icon-btn" @click="shift(1)" aria-label="เดือนถัดไป">
+        <button class="icon-btn" @click="shift(1)" :disabled="!canNext" aria-label="เดือนถัดไป">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
         </button>
         </div>
@@ -133,29 +200,37 @@ export default {
         </button>
       </div>
       <div v-if="quick.open" id="quick-form" class="stack" style="gap: 12px; padding: 12px; margin: 10px 2px; border-radius: 12px; background: var(--sunk)">
+        <span class="small muted">{{ range ? 'ในช่วงของนัดนี้ ' + fmtRange(range) : 'ตั้งแต่เดือนที่เห็นไป 3 เดือน' }}</span>
         <div class="row">
-          <button class="btn sm" @click="preset('weekend')">เสาร์-อาทิตย์ เดือนนี้</button>
-          <button class="btn sm" @click="preset('fri')">ศุกร์ทั้งเดือน</button>
-          <button class="btn sm" @click="preset('all3')">ทุกวัน 3 เดือน</button>
+          <button class="btn sm outline" @click="preset('all')">ว่างทุกวัน</button>
+          <button class="btn sm" @click="preset('weekend')">ทุกเสาร์-อาทิตย์</button>
+          <button class="btn sm" @click="preset('friSat')">ทุกศุกร์-เสาร์</button>
         </div>
-        <div class="seg" role="group" aria-label="วันในสัปดาห์">
-          <button v-for="(w, i) in WD" :key="'q' + i" type="button" :aria-selected="quick.days.includes(i)" @click="toggleQ(i)">{{ w }}</button>
-        </div>
-        <div class="row">
-          <div class="field grow"><label for="qf">ตั้งแต่</label><input id="qf" class="input" type="date" v-model="quick.from"></div>
-          <div class="field grow"><label for="qt">ถึง</label><input id="qt" class="input" type="date" v-model="quick.to"></div>
-        </div>
-        <p class="small muted" style="margin: 0">{{ quickSummary }}</p>
-        <div class="row">
-          <button class="btn primary" @click="apply(true)" :disabled="!quickDates.length">ลงวันว่าง {{ quickDates.length || '' }} วัน</button>
-          <button class="btn" @click="apply(false)" :disabled="!quickDates.length">เอาออก</button>
-        </div>
+        <p class="small muted" style="margin: 0">ว่างเกือบทุกวัน? กด "ว่างทุกวัน" แล้วแตะวันที่ไม่ว่างเพื่อเอาออก</p>
+        <button v-if="!quick.custom" type="button" class="linklike small" style="align-self: flex-start" @click="quick.custom = true">เลือกวันในสัปดาห์และช่วงวันเอง</button>
+        <template v-else>
+          <div class="seg" role="group" aria-label="วันในสัปดาห์">
+            <button v-for="(w, i) in WD" :key="'q' + i" type="button" :aria-pressed="quick.days.includes(i)" @click="toggleQ(i)">{{ w }}</button>
+          </div>
+          <div class="row">
+            <div class="field grow"><label for="qf">ตั้งแต่</label><input id="qf" class="input" type="date" v-model="quick.from"></div>
+            <div class="field grow"><label for="qt">ถึง</label><input id="qt" class="input" type="date" v-model="quick.to"></div>
+          </div>
+          <p class="small muted" style="margin: 0">{{ quickSummary }}</p>
+          <div class="row">
+            <button class="btn outline" @click="apply(true)" :disabled="!quickDates.length">ลงวันว่าง {{ quickDates.length || '' }} วัน</button>
+            <button class="btn" @click="apply(false)" :disabled="!quickDates.length">เอาออก</button>
+          </div>
+        </template>
       </div>
-      <div class="cal">
-        <span v-for="(w, i) in WD" :key="'w' + i" class="wd">{{ w }}</span>
+      <div class="cal" @mousemove="mouseMove" @mouseup="endPaint" @mouseleave="endPaint" @touchmove="touchMove" @touchend="endPaint" @touchcancel="endPaint">
+        <template v-for="(w, i) in WD" :key="'w' + i">
+          <button v-if="isOpen" type="button" class="wd wd-btn" :aria-label="'ลงหรือเอาออกทุกวัน' + WD_LONG[i] + 'ในเดือนนี้'" @click="toggleWeekday(i)">{{ w }}</button>
+          <span v-else class="wd">{{ w }}</span>
+        </template>
         <template v-for="c in cells" :key="c.key">
           <span v-if="c.blank" class="day blank" aria-hidden="true"></span>
-          <button v-else type="button" class="day" :class="c.cls" :disabled="c.past" :aria-label="c.label" :aria-pressed="mine.dates.includes(c.k)" @click="tap(c)">
+          <button v-else type="button" class="day" :class="c.cls" :data-k="c.k" :disabled="c.past" :aria-label="c.label" :aria-pressed="mine.dates.includes(c.k)" @click="tap(c)" @mousedown="mouseDown($event, c)" @touchstart="touchStart(c)">
             <span class="n"><span>{{ c.d }}</span>
               <svg v-if="c.gold" class="crown" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path :d="CROWN"></path></svg>
             </span>
@@ -163,7 +238,8 @@ export default {
           </button>
         </template>
       </div>
-      <p class="small muted" style="margin: 8px 4px 0" v-if="isOpen">แตะวันเพื่อลงหรือเอาวันที่คุณว่างออก สติกเกอร์ที่มีกรอบคือของคุณ</p>
+      <p class="small muted" style="margin: 8px 4px 0" v-if="isOpen">แตะวันที่ว่าง (แตะอีกทีเอาออก) · กดค้างแล้วลากเพื่อลงหลายวัน · แตะ อา–ส เพื่อลงทั้งเดือน · สติกเกอร์ที่มีกรอบคือของคุณ</p>
+      <p class="small muted" style="margin: 4px 4px 0" v-if="range">นัดนี้ถามวัน {{ fmtRange(range) }}</p>
     </div>
 
     <div class="sheet" v-if="selected">

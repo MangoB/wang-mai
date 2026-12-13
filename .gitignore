@@ -3,3 +3,4 @@
 dist/
 e2e-failure.png
 node_modules/
+e2e-shots/

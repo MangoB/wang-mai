@@ -1,7 +1,7 @@
 import { ref, reactive, computed, watch } from 'vue';
 import {
   room, meetup, openMeetup, canRun, isOpen, saveState, meetPeople, meetRoster, myMember, askedMeetup, personByPid,
-  closeMeetup, reopenMeetup, deleteMeetup, setHidden, setMyGoing, renameMeetup, say, explain,
+  closeMeetup, reopenMeetup, deleteMeetup, setHidden, setMyGoing, renameMeetup, meetupStep, say, explain,
 } from '../store.js';
 import { fmtShort, parseKey, MSHORT, WD_LONG } from '../lib/dates.js';
 import { chipStyle } from '../lib/palette.js';
@@ -49,6 +49,7 @@ export default {
     async function close() {
       if (!result.value.date && !result.value.placeId && confirmKey.value !== 'close') { confirmKey.value = 'close'; return; }
       confirmKey.value = '';
+      closeMenu();
       try { await closeMeetup(); say('ปิดนัดแล้ว'); } catch (e) { say(explain(e), 'error'); }
     }
     async function reopen() {
@@ -71,7 +72,22 @@ export default {
     const notGoing = computed(() => !!myMember.value && hiddenPids.value.has(myMember.value.pid));
     const guests = computed(() => meetRoster.value.filter((p) => p.meetId).length);
     const creator = computed(() => meetup.data && personByPid.value.get(meetup.data.createdBy));
-    const entered = computed(() => meetPeople.value.filter((p) => meetup.avail.some((a) => a.pid === p.pid && a.dates)).length);
+    const entered = computed(() => (meetupStep.value ? meetupStep.value.entered : 0)); // counts my unsaved taps too
+
+    // ----- next step: the one thing that stands out -----
+    const STEPS = ['ลงวัน', 'โหวต', 'สรุป'];
+    const stepAt = computed(() => {
+      const k = meetupStep.value && meetupStep.value.key;
+      // The gang's stage: still entering days → ลงวัน, then โหวต, then สรุป; decided = all done.
+      return { dates: 0, wait: 0, vote: 1, decide: 2, 'decide-wait': 2 }[k] ?? 3;
+    });
+    const menu = ref(null);
+    const closeMenu = () => { if (menu.value) menu.value.open = false; };
+    function act() {
+      const k = meetupStep.value.key;
+      if (k === 'decide') decide('date');
+      else if (k === 'close') close();
+    }
 
     async function rename(title) {
       try { await renameMeetup(title); say('เปลี่ยนชื่อนัดแล้ว'); } catch (e) { say(explain(e), 'error'); }
@@ -80,6 +96,7 @@ export default {
     return {
       room, meetup, canRun, isOpen, saveState, tab, sending, result, deciding, decide, dayLabel, confirmKey, close, reopen, remove,
       meetPeople, meetRoster, myMember, hiddenPids, toggleHidden, notGoing, stub, drawsLeft, guests, creator, entered, chipStyle, rename,
+      meetupStep, STEPS, stepAt, menu, closeMenu, act,
     };
   },
   template: /* html */ `
@@ -100,8 +117,41 @@ export default {
             <span v-if="saveState"> ({{ saveState }})</span>
           </p>
         </div>
-        <button v-if="isOpen && myMember" class="btn sm" @click="sending = true">ชวนเพิ่ม</button>
+        <div class="row" style="gap: 2px; flex-wrap: nowrap; flex: none">
+          <button v-if="isOpen && myMember" class="btn sm" @click="sending = true">ชวนเพิ่ม</button>
+          <details v-if="canRun" ref="menu" class="menu" @toggle="confirmKey = ''" @keydown.esc="closeMenu">
+            <summary class="icon-btn" aria-label="เมนูนัด" title="เมนูนัด">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
+            </summary>
+            <div class="menu-pop">
+              <button v-if="isOpen" type="button" @click="close">{{ confirmKey === 'close' ? 'ยังไม่ได้สรุปอะไร กดอีกครั้งเพื่อปิด' : 'ปิดนัด' }}</button>
+              <button v-else type="button" @click="closeMenu(); reopen()">เปิดนัดอีกครั้ง</button>
+              <hr>
+              <button type="button" class="danger" @click="remove">{{ confirmKey === 'delete' ? 'กดอีกครั้ง: ลบนัดถาวร' : 'ลบนัด' }}</button>
+            </div>
+          </details>
+        </div>
       </header>
+
+      <section v-if="isOpen && meetupStep && meetupStep.key !== 'out'" class="stack" style="gap: 10px" aria-label="ขั้นต่อไป">
+        <div class="steps" aria-hidden="true">
+          <template v-for="(s, i) in STEPS" :key="s">
+            <span v-if="i" class="bar"></span>
+            <span class="dot" :class="{ did: i < stepAt, now: i === stepAt }"></span>
+            <b v-if="i === stepAt">{{ s }}</b><span v-else class="later">{{ s }}</span>
+          </template>
+        </div>
+        <div v-if="meetupStep.mine" class="turn-card" style="gap: 6px">
+          <span class="small muted" style="font-weight: 600">ถึงตาคุณ</span>
+          <b style="font-size: 17px; line-height: 1.4">
+            <template v-if="meetupStep.key === 'dates'">แตะวันที่คุณว่างบนปฏิทิน หรือลงทีละหลายวัน</template>
+            <template v-else-if="meetupStep.key === 'vote'">โหวตวันที่อยากไปที่สุด ใน "วันที่น่าไปที่สุด" ใต้ปฏิทิน</template>
+            <template v-else>{{ meetupStep.detail }}</template>
+          </b>
+          <button v-if="meetupStep.key === 'decide' || meetupStep.key === 'close'" type="button" class="btn primary" style="margin-top: 6px" @click="act">{{ meetupStep.label }}</button>
+        </div>
+        <p v-else class="small muted" style="margin: 0">{{ meetupStep.detail }}<template v-if="meetupStep.key === 'wait' && myMember"> · <button type="button" class="linklike" @click="sending = true">ส่งเตือนในไลน์</button></template></p>
+      </section>
 
       <div v-if="isOpen && notGoing" class="sheet outlined row between" style="flex-direction: row; align-items: center">
         <span class="grow">คุณอยู่ในสถานะ <b>ไม่ไปรอบนี้</b> วันว่างและโหวตของคุณยังไม่ถูกนับ</span>
@@ -157,6 +207,8 @@ export default {
         </div>
       </details>
 
+      <component :is="isOpen ? 'div' : 'details'" class="stack" :class="{ menu: !isOpen }" style="gap: 14px">
+      <summary v-if="!isOpen" class="btn sm" style="align-self: flex-start; list-style: none">ดูวันว่าง สถานที่ และการสุ่ม</summary>
       <nav class="tabbar" role="tablist" aria-label="ส่วนของนัด">
         <button type="button" role="tab" :aria-selected="tab === 'dates'" @click="tab = 'dates'">
           <b><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M9 3v4M15 3v4"></path></svg>วันว่าง</b>
@@ -175,12 +227,7 @@ export default {
       <CalendarPanel v-if="tab === 'dates'" />
       <PlacesPanel v-else-if="tab === 'places'" />
       <DrawPanel v-else @decide="(d) => decide(d.kind, d.value)" />
-
-      <div v-if="canRun" class="row" style="justify-content: flex-end; padding-top: 8px">
-        <button class="btn sm ghost danger" @click="remove">{{ confirmKey === 'delete' ? 'กดอีกครั้ง: ลบนัดถาวร' : 'ลบนัด' }}</button>
-        <button v-if="isOpen" class="btn" @click="close">{{ confirmKey === 'close' ? 'ยังไม่ได้สรุปอะไรเลย กดอีกครั้งเพื่อปิด' : 'ปิดนัด' }}</button>
-        <button v-else class="btn" @click="reopen">เปิดนัดอีกครั้ง</button>
-      </div>
+      </component>
     </template>
 
     <SendSheet v-if="sending" @close="sending = false" />

@@ -52,3 +52,19 @@ export function fmtLong(k) {
 }
 
 export const monthTitle = (y, m) => MONTHS[m] + ' ' + be(y);
+
+/** Days a new meetup asks about. kind: 'month' (rest of this month), 'next' (next month), '2m' (today to end of next month). */
+export function rangeFor(kind, today = startOfToday()) {
+  const y = today.getFullYear(); const m = today.getMonth();
+  if (kind === 'month') return { from: keyOfDate(today), to: keyOfDate(new Date(y, m + 1, 0)) };
+  if (kind === 'next') return { from: keyOfDate(new Date(y, m + 1, 1)), to: keyOfDate(new Date(y, m + 2, 0)) };
+  return { from: keyOfDate(today), to: keyOfDate(new Date(y, m + 2, 0)) };
+}
+
+/** "1–31 ม.ค." or "14 ธ.ค. – 31 ม.ค." */
+export function fmtRange(r) {
+  const a = parseKey(r.from); const b = parseKey(r.to);
+  return a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()
+    ? a.getDate() + '–' + b.getDate() + ' ' + MSHORT[b.getMonth()]
+    : fmtShort(r.from) + ' – ' + fmtShort(r.to);
+}

@@ -90,13 +90,13 @@ export default {
 
     <div v-if="latest" class="ticket" style="background: var(--ink); color: var(--on-ink); border-radius: 16px">
       <div style="padding: 16px 26px 12px">
-        <div class="small" style="color: var(--gold-bright); font-weight: 600">สุ่มได้ ครั้งที่ {{ latest.n }} จาก 3</div>
+        <div class="small" style="color: var(--on-ink-2); font-weight: 600">สุ่มได้ ครั้งที่ {{ latest.n }} จาก 3</div>
         <div class="display" style="font-size: 26px; line-height: 1.2">{{ kind === 'date' ? fmtLong(latest.result) : labelOf('place', latest.result) }}</div>
       </div>
       <div style="border-top: 2px dashed var(--on-ink-2); margin: 0 14px"></div>
       <div class="row between" style="padding: 12px 26px 16px">
         <span class="small" style="color: var(--on-ink-2)">โดย {{ byName(latest.pid) }} {{ when(latest) }}</span>
-        <button v-if="canRun && isOpen" class="btn sm" style="background: transparent; color: var(--gold-bright); border-color: var(--gold-bright)" @click="useLatest">{{ kind === 'date' ? 'ใช้สรุปวัน' : 'ใช้สรุปสถานที่' }}</button>
+        <button v-if="canRun && isOpen" class="btn sm" style="background: transparent; color: var(--on-ink); border-color: var(--on-ink)" @click="useLatest">{{ kind === 'date' ? 'ใช้สรุปวัน' : 'ใช้สรุปสถานที่' }}</button>
       </div>
     </div>
 

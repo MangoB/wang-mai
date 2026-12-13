@@ -59,7 +59,7 @@ export default {
       <div class="field">
         <span style="font-size: 14px; font-weight: 600">ถามวันช่วงไหน</span>
         <div class="seg" role="group" aria-label="ช่วงวันที่ถาม">
-          <button v-for="[k, label] in SPANS" :key="k" type="button" :aria-selected="span === k" @click="span = k">{{ label }}</button>
+          <button v-for="[k, label] in SPANS" :key="k" type="button" :aria-pressed="span === k" @click="span = k">{{ label }}</button>
         </div>
         <div v-if="span === 'own'" class="row">
           <div class="field grow"><label for="ask-from">ตั้งแต่</label><input id="ask-from" class="input" type="date" :min="today" v-model="own.from"></div>

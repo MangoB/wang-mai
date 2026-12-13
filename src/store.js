@@ -505,7 +505,7 @@ export function openMeetup(roomId, meetId) {
   meetUnsubs.push(onSnapshot(collection(db, ...base, 'avail'), (s) => {
     meetup.avail = s.docs.map((d) => ({ pid: d.id, ...d.data() }));
     availCache[roomId + '/' + meetId] = meetup.avail; // Home and Gang show the fresh status on the way back
-    if (!dirty && !saving) syncMine();
+    if (!dirty) syncMine();
   }, fail));
   meetUnsubs.push(onSnapshot(query(collection(db, ...base, 'places'), orderBy('createdAt', 'asc')), (s) => {
     meetup.places = s.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -516,7 +516,7 @@ export function openMeetup(roomId, meetId) {
 }
 
 // Re-read my saved entry once I know which person I am in this room.
-watch(() => myMember.value && myMember.value.pid, () => { if (!dirty && !saving) syncMine(); });
+watch(() => myMember.value && myMember.value.pid, () => { if (!dirty) syncMine(); });
 
 /** Set right after "ถามว่าว่างไหม?" creates a meetup, so its page opens "ส่งให้เพื่อน". */
 export const askedMeetup = ref('');
@@ -540,7 +540,6 @@ function syncMine() {
 
 let saveTimer = null; let saving = 0; let dirty = false;
 export const saveState = ref('');
-let saveChain = Promise.resolve();
 function queueSave() {
   dirty = true;
   saveState.value = 'กำลังบันทึก…';
@@ -548,7 +547,7 @@ function queueSave() {
   saveTimer = setTimeout(flush, 500);
 }
 function flushNow() { if (dirty) { clearTimeout(saveTimer); flush(); } }
-/** Snapshot my entry for the meetup on screen now, then write it after any save already on its way (so leaving a meetup never mixes two). */
+/** Write my entry for the meetup on screen, snapshotted now (so leaving a meetup never mixes two). The client sends writes in order. */
 function flush() {
   const me = myMember.value;
   if (!dirty || !me || !meetup.id) return;
@@ -563,8 +562,7 @@ function flush() {
     updatedAt: serverTimestamp(),
   };
   saving++;
-  saveChain = saveChain
-    .then(() => setDoc(target, data))
+  setDoc(target, data)
     .then(() => {
       saveState.value = 'บันทึกแล้ว';
       setTimeout(() => { if (!dirty && !saving) saveState.value = ''; }, 1500);

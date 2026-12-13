@@ -72,7 +72,7 @@ textarea.input { padding: 10px 14px; min-height: 72px; resize: vertical; }
 .err { color: var(--danger); font-size: 13px; margin: 0; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--line); border-radius: 12px; padding: 4px; gap: 4px; }
 .seg button { min-height: 38px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); cursor: pointer; }
-.seg button[aria-selected="true"] { background: var(--card); color: var(--ink); font-weight: 600; }
+.seg button[aria-selected="true"], .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); font-weight: 600; }
 
 /* person stickers */
 .chip { width: 22px; height: 22px; border-radius: 4px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; flex: none; }
@@ -94,7 +94,7 @@ textarea.input { padding: 10px 14px; min-height: 72px; resize: vertical; }
 .day { position: relative; min-height: 66px; border-radius: var(--r-cell); border: 1px solid var(--line); background: var(--card); padding: 5px; display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; text-align: left; cursor: pointer; min-width: 0; }
 .day.some { background: var(--sunk); }
 .day.near { border: 1.5px dashed var(--ink); background: var(--card); }
-.wd-btn { border: 0; background: transparent; border-radius: 8px; min-height: 32px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.wd-btn { border: 0; background: transparent; border-radius: 8px; min-height: 40px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .wd-btn:hover { background: var(--sunk); color: var(--ink); }
 .day { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .day.past { opacity: .4; cursor: default; }

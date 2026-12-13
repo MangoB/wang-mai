@@ -129,6 +129,7 @@ try {
     await page.getByRole('heading', { name: 'ทริปทะเล' }).waitFor();
     await page.getByRole('button', { name: /ยังไม่ได้เลือกวัน/ }).waitFor(); // the creator runs their own meetup: the summary is tappable
     await page.getByText(/นัดนี้ถามวัน/).waitFor(); // asked about a range of days (default: within 2 months)
+    await page.getByText(/ลงวันว่างแล้ว 0 จาก/).waitFor(); // my days from the other meetup did not come along
     await page.getByRole('button', { name: 'ลงทีละหลายวัน' }).click();
     await page.getByRole('button', { name: 'ว่างทุกวัน', exact: true }).click();
     await page.getByText('ลงว่างทุกวันแล้ว แตะวันที่ไม่ว่างเพื่อเอาออก').waitFor();
@@ -153,6 +154,8 @@ try {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const s = await getDoc(doc(ctx.firestore(), 'rooms', ROOM, 'meetups', MEET));
       assert.ok([keyAfter(2), keyAfter(3)].includes(s.data().result.date), 'decided day is one of the drawn candidates');
+      const a = await getDoc(doc(ctx.firestore(), 'rooms', ROOM, 'meetups', MEET, 'avail', 'g_sai000000000000000000'));
+      assert.equal(a.data().dates, [keyAfter(2), keyAfter(3)].sort().join(','), 'marking every day in the other meetup left this one alone');
       assert.equal(s.data().status, 'open');
     });
 

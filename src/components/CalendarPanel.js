@@ -99,6 +99,7 @@ export default {
     function preset(kind) {
       const days = { all: [0, 1, 2, 3, 4, 5, 6], weekend: [0, 6], friSat: [5, 6] }[kind];
       const n = setDates(datesMatching(span.value.from, span.value.to, days, today), true);
+      if (!n) return;
       say(kind === 'all' ? 'ลงว่างทุกวันแล้ว แตะวันที่ไม่ว่างเพื่อเอาออก' : 'ลงวันว่างเพิ่ม ' + n + ' วัน');
       quick.open = false;
     }
@@ -116,7 +117,7 @@ export default {
       const keys = cells.value.filter((c) => !c.blank && !c.past && parseKey(c.k).getDay() === i).map((c) => c.k);
       if (!keys.length) return;
       const add = !keys.every((k) => mine.dates.includes(k));
-      setDates(keys, add);
+      if (!setDates(keys, add)) return;
       say((add ? 'ลงว่าง' : 'เอาออก') + 'ทุกวัน' + WD_LONG[i] + 'ในเดือนนี้ ' + keys.length + ' วัน');
     }
 
@@ -209,7 +210,7 @@ export default {
         <button v-if="!quick.custom" type="button" class="linklike small" style="align-self: flex-start" @click="quick.custom = true">เลือกวันในสัปดาห์และช่วงวันเอง</button>
         <template v-else>
           <div class="seg" role="group" aria-label="วันในสัปดาห์">
-            <button v-for="(w, i) in WD" :key="'q' + i" type="button" :aria-selected="quick.days.includes(i)" @click="toggleQ(i)">{{ w }}</button>
+            <button v-for="(w, i) in WD" :key="'q' + i" type="button" :aria-pressed="quick.days.includes(i)" @click="toggleQ(i)">{{ w }}</button>
           </div>
           <div class="row">
             <div class="field grow"><label for="qf">ตั้งแต่</label><input id="qf" class="input" type="date" v-model="quick.from"></div>

@@ -31,6 +31,12 @@ test('nextStep: my move first, then waiting on others', () => {
   assert.equal(run(all, { canRun: true }).key, 'decide');
   assert.equal(nextStep({ m: { status: 'open', result: { date: '2027-01-01' } }, roster, avail: all, me: 'a', canRun: true }).key, 'close');
   assert.equal(nextStep({ m: { status: 'open', result: { date: '2027-01-01' } }, roster, avail: [{ pid: 'a', dates: 'x' }], me: 'a', canRun: false }).key, 'decided');
+  // Stale meetups: the runner is asked to close them.
+  const past = { status: 'open', result: null, range: { from: '2026-01-01', to: '2026-01-31' } };
+  assert.equal(nextStep({ m: past, roster, avail: [], me: 'a', canRun: true, today: '2026-02-01' }).key, 'stale');
+  assert.equal(nextStep({ m: past, roster, avail: [], me: 'a', canRun: false, today: '2026-02-01' }).key, 'stale-wait');
+  assert.equal(nextStep({ m: past, roster, avail: [], me: 'a', canRun: true, today: '2026-01-31' }).key, 'dates');
+  assert.equal(nextStep({ m: { status: 'open', result: { date: '2026-01-05' } }, roster, avail: all, me: 'a', canRun: true, today: '2026-01-06' }).detail, 'วันนัดผ่านไปแล้ว ปิดนัดได้เลย');
   assert.equal(nextStep({ m: { status: 'done' }, roster, avail: all, me: 'a', canRun: true }).key, 'done');
 });
 

@@ -180,11 +180,16 @@ try {
     });
     await page.goto(BASE + '/#m-' + ROOM + '-' + MEET);
     await page.getByRole('heading', { name: 'ข้าวเย็นปลายปี' }).waitFor();
-    await page.getByRole('tab', { name: 'สุ่ม' }).click();
-    await page.getByRole('button', { name: 'สุ่มเลย' }).click();
-    await page.getByText(/ครั้งที่ 1 โดย ทราย/).waitFor({ timeout: 10000 });
-    await page.getByRole('button', { name: 'ใช้สรุปวัน' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'สรุปวันนี้' }).click();
+    // Drawing lives inside สรุปวัน now.
+    await page.getByRole('button', { name: /ยังไม่ได้เลือกวัน/ }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: /ให้ระบบสุ่ม/ }).click();
+    await dialog.getByRole('button', { name: 'สุ่มเลย' }).click();
+    await dialog.getByText(/สุ่มได้ ครั้งที่ 1 จาก 3/).waitFor({ timeout: 10000 });
+    await dialog.getByText(/โดย ทราย/).waitFor();
+    await dialog.getByRole('button', { name: 'ใช้สรุปวัน' }).click();
+    await dialog.getByRole('button', { name: 'สรุปวันนี้' }).click();
+    await page.getByText('หลักฐานการสุ่ม').waitFor({ timeout: 10000 }); // the evidence stays on the page for everyone
     await page.getByRole('button', { name: /ยังไม่ได้เลือกสถานที่/ }).waitFor({ timeout: 10000 });
     await env.withSecurityRulesDisabled(async (ctx) => {
       const fs = ctx.firestore();
@@ -206,6 +211,16 @@ try {
     await page.getByTitle('เมนูนัด').click();
     await page.getByRole('button', { name: 'เปิดนัดอีกครั้ง' }).waitFor();
     await shot('4-meetup-done');
+  });
+
+  await step('settings: choose the theme', async () => {
+    await page.goto(BASE + '/#me');
+    await page.getByRole('heading', { name: 'ตั้งค่าของฉัน' }).waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: 'มืด', exact: true }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+    await shot('6-settings');
+    await page.getByRole('button', { name: 'ตามเครื่อง', exact: true }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme || ''), '');
   });
 
   await step('no errors in the browser console', async () => {

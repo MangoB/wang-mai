@@ -14,6 +14,8 @@ export default {
     const error = ref('');
     const busy = ref(false);
     const confirmId = ref('');
+    const adding = ref(false); // the form opens on demand once there is something to vote on
+    const maps = reactive({}); // place id → map shown (iframes load only when asked)
 
     async function submit() {
       error.value = '';
@@ -25,7 +27,7 @@ export default {
       busy.value = true;
       try {
         await addPlace({ title: title.slice(0, 80), mapsUrl: url, note: form.note.trim().slice(0, 300) });
-        form.title = ''; form.url = ''; form.note = '';
+        form.title = ''; form.url = ''; form.note = ''; adding.value = false;
       } catch (e) { error.value = explain(e); }
       busy.value = false;
     }
@@ -40,23 +42,15 @@ export default {
     const byName = (pid) => (personByPid.value.get(pid) || {}).name || 'ใครสักคน';
 
     return {
-      CROWN, form, error, busy, submit, remove, confirmId, placesRanked, mine, isOpen, toggleVote, embedUrl, chipStyle, canRemove, byName, meetPeople,
+      CROWN, form, error, busy, submit, adding, maps, remove, confirmId, placesRanked, mine, isOpen, toggleVote, embedUrl, chipStyle, canRemove, byName, meetPeople,
     };
   },
   template: /* html */ `
   <section class="stack" style="gap: 12px">
-    <form v-if="isOpen" class="sheet" @submit.prevent="submit">
-      <h2>เสนอสถานที่</h2>
-      <div class="field"><label for="pt">ชื่อสถานที่</label><input id="pt" class="input" v-model="form.title" maxlength="80" placeholder="เช่น หมูกระทะ ลาดพร้าว 71"></div>
-      <div class="field"><label for="pu">ลิงก์ Google Maps</label><input id="pu" class="input" v-model="form.url" maxlength="500" inputmode="url" placeholder="https://maps.app.goo.gl/…"></div>
-      <div class="field"><label for="pn">โน้ต <span class="muted small">(ไม่บังคับ)</span></label><textarea id="pn" class="input" v-model="form.note" maxlength="300" placeholder="ที่จอดรถ ราคาประมาณ ต้องจองก่อนไหม"></textarea></div>
-      <p class="err" v-if="error">{{ error }}</p>
-      <button class="btn primary" type="submit" :disabled="busy">{{ busy ? 'กำลังเพิ่ม…' : 'เพิ่มสถานที่' }}</button>
-    </form>
 
     <div class="places" v-if="placesRanked.length">
       <article v-for="pl in placesRanked" :key="pl.id" class="place" :class="{ gold: pl.gold }">
-        <div class="map"><iframe v-if="embedUrl({ url: pl.mapsUrl, title: pl.title })" :src="embedUrl({ url: pl.mapsUrl, title: pl.title })" loading="lazy" referrerpolicy="no-referrer-when-downgrade" :title="'แผนที่ ' + pl.title"></iframe></div>
+        <div v-if="maps[pl.id] && embedUrl({ url: pl.mapsUrl, title: pl.title })" class="map"><iframe :src="embedUrl({ url: pl.mapsUrl, title: pl.title })" loading="lazy" referrerpolicy="no-referrer-when-downgrade" :title="'แผนที่ ' + pl.title"></iframe></div>
         <div class="body">
           <div class="row between">
             <h3 style="font-size: 17px; font-weight: 600" class="grow">{{ pl.title }}</h3>
@@ -66,7 +60,10 @@ export default {
           </div>
           <p v-if="pl.note" style="margin: 0; font-size: 14px; white-space: pre-line">{{ pl.note }}</p>
           <p class="small muted" style="margin: 0">เสนอโดย {{ byName(pl.pid) }}</p>
-          <a v-if="pl.mapsUrl" :href="pl.mapsUrl" target="_blank" rel="noopener noreferrer" class="small" style="font-weight: 600">เปิดใน Google Maps</a>
+          <span v-if="pl.mapsUrl" class="row small" style="gap: 12px">
+            <button v-if="embedUrl({ url: pl.mapsUrl, title: pl.title })" type="button" class="linklike" :aria-expanded="!!maps[pl.id]" @click="maps[pl.id] = !maps[pl.id]">{{ maps[pl.id] ? 'ซ่อนแผนที่' : 'ดูแผนที่' }}</button>
+            <a :href="pl.mapsUrl" target="_blank" rel="noopener noreferrer" style="font-weight: 600">เปิดใน Google Maps</a>
+          </span>
         </div>
         <div class="foot">
           <span class="row" style="gap: 6px">
@@ -81,6 +78,18 @@ export default {
         </div>
       </article>
     </div>
-    <p class="muted small" v-else>ยังไม่มีสถานที่<span v-if="isOpen"> เพิ่มสถานที่แรกจากฟอร์มด้านบน</span></p>
+    <p class="muted small" v-else-if="!isOpen">ยังไม่มีสถานที่</p>
+    <button v-if="isOpen && placesRanked.length && !adding" type="button" class="btn outline" style="align-self: flex-start" @click="adding = true">+ เสนอสถานที่</button>
+    <form v-if="isOpen && (adding || !placesRanked.length)" class="sheet" @submit.prevent="submit">
+      <h2>เสนอสถานที่</h2>
+      <div class="field"><label for="pt">ชื่อสถานที่</label><input id="pt" class="input" v-model="form.title" maxlength="80" placeholder="เช่น หมูกระทะ ลาดพร้าว 71"></div>
+      <div class="field"><label for="pu">ลิงก์ Google Maps</label><input id="pu" class="input" v-model="form.url" maxlength="500" inputmode="url" placeholder="https://maps.app.goo.gl/…"></div>
+      <div class="field"><label for="pn">โน้ต <span class="muted small">(ไม่บังคับ)</span></label><textarea id="pn" class="input" v-model="form.note" maxlength="300" placeholder="ที่จอดรถ ราคาประมาณ ต้องจองก่อนไหม"></textarea></div>
+      <p class="err" v-if="error">{{ error }}</p>
+      <div class="row" style="justify-content: flex-end">
+        <button v-if="placesRanked.length" class="btn" type="button" @click="adding = false">ยกเลิก</button>
+        <button class="btn outline" type="submit" :disabled="busy">{{ busy ? 'กำลังเพิ่ม…' : 'เพิ่มสถานที่' }}</button>
+      </div>
+    </form>
   </section>`,
 };

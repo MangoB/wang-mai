@@ -93,7 +93,19 @@ onAuthStateChanged(auth, applyUser);
  * the link identity is upgraded to the Google account (same uid), so their gangs and history follow the account.
  * If that Google account was used here before, we sign into it and take the remembered personal links along.
  */
+// LINE's in-app browser is blocked by Google sign-in (403 disallowed_useragent); personal links still work there.
+export const inLineApp = /\bLine\//i.test(navigator.userAgent);
+export const LINE_HINT = 'เปิดจาก LINE อยู่ ล็อกอิน Google ในนี้ไม่ได้: กด ⋯ มุมขวาบน แล้วเลือก "เปิดในเบราว์เซอร์"';
+
+// Theme: 'light' | 'dark' | '' (follow the device). Kept on this device only.
+export const theme = ref((() => { try { return localStorage.getItem('wangmai.theme') || ''; } catch { return ''; } })());
+watch(theme, (t) => {
+  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  try { if (t) localStorage.setItem('wangmai.theme', t); else localStorage.removeItem('wangmai.theme'); } catch { /* private mode */ }
+}, { immediate: true });
+
 export async function signInGoogle() {
+  if (inLineApp) { say(LINE_HINT, 'error'); return; }
   const provider = new GoogleAuthProvider();
   const current = auth.currentUser;
   try {
@@ -158,7 +170,13 @@ export async function signOut() {
 export async function saveProfile(name, color) {
   const uid = session.user.uid;
   const ref_ = doc(db, 'users', uid);
-  if (session.profile) await updateDoc(ref_, { name, color });
+  if (session.profile) {
+    await updateDoc(ref_, { name, color });
+    // A new name shows in every gang; colours stay per gang (set in จัดการแก๊ง).
+    await Promise.all(home.gangs.filter((g) => g.me.uid === uid && g.me.name !== name)
+      .map((g) => updateDoc(doc(db, 'rooms', g.id, 'members', uid), { name }).catch(() => {})));
+    loadHome();
+  }
   // First Google profile: gangs this browser joined through personal links go into the account's history.
   else await setDoc(ref_, { name, color, roomCount: 0, rooms: localRooms.value.map((r) => r.roomId).slice(0, 50), createdAt: serverTimestamp() });
 }
@@ -795,7 +813,7 @@ export async function loadAvail(roomId, meetIds) {
 function stepIn(gangId, m, members, me) {
   const roster = members.filter((p) => !p.meetId || p.meetId === m.id);
   const canRun = !me.meetId && (['owner', 'cohost'].includes(me.role) || m.createdBy === me.pid);
-  return nextStep({ m, roster, avail: availCache[gangId + '/' + m.id] || [], me: me.pid, canRun });
+  return nextStep({ m, roster, avail: availCache[gangId + '/' + m.id] || [], me: me.pid, canRun, today: todayKey });
 }
 
 /** Open meetups across all my gangs: my moves first, then those waiting on others. */
@@ -820,6 +838,6 @@ export const meetupStep = computed(() => {
   if (!me || !meetup.data) return null;
   const avail = [...meetup.avail.filter((a) => a.pid !== me.pid),
     { pid: me.pid, dates: mine.dates, voteDates: mine.voteDates, hidden: meetup.avail.some((a) => a.pid === me.pid && a.hidden) }];
-  return nextStep({ m: meetup.data, roster: meetRoster.value, avail, me: me.pid, canRun: canRun.value });
+  return nextStep({ m: meetup.data, roster: meetRoster.value, avail, me: me.pid, canRun: canRun.value, today: todayKey });
 });
 

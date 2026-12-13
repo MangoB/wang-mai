@@ -7,14 +7,16 @@ import GangView from './views/GangView.js';
 import ManageView from './views/ManageView.js';
 import MeetupView from './views/MeetupView.js';
 import AcceptView from './views/AcceptView.js';
+import SettingsView from './views/SettingsView.js';
 
 // Routes live in the hash (code-side a gang is still a "room"):
-//   #new (home, open "สร้างแก๊งใหม่")  #r-{gang}  #manage-{gang}  #m-{gang}-{meetup}  #g-{gangCode} (gang link)  #j-{gangCode}-{personalCode} (personal link)
+//   #me (ตั้งค่าของฉัน)  #new (home, open "สร้างแก๊งใหม่")  #r-{gang}  #manage-{gang}  #m-{gang}-{meetup}  #g-{gangCode} (gang link)  #j-{gangCode}-{personalCode} (personal link)
 function parse(hash) {
   const h = (hash || '').replace(/^#/, '');
   let m;
   if ((m = h.match(/^j-([A-Za-z0-9]{6})-([A-Za-z0-9]{8})$/))) return { name: 'join', roomCode: m[1].toUpperCase(), guestCode: m[2].toUpperCase() };
   if (h === 'new') return { name: 'home', create: true };
+  if (h === 'me') return { name: 'me' };
   if ((m = h.match(/^g-([A-Za-z0-9]{6})$/))) return { name: 'accept', code: m[1].toUpperCase() };
   if ((m = h.match(/^m-([A-Za-z0-9]+)-([A-Za-z0-9]+)$/))) return { name: 'meetup', roomId: m[1], meetId: m[2] };
   if ((m = h.match(/^manage-([A-Za-z0-9]+)$/))) return { name: 'manage', roomId: m[1] };
@@ -24,7 +26,7 @@ function parse(hash) {
 
 export default {
   name: 'App',
-  components: { NavMenu, WelcomeView, HomeView, GangView, ManageView, MeetupView, AcceptView },
+  components: { NavMenu, WelcomeView, HomeView, GangView, ManageView, MeetupView, AcceptView, SettingsView },
   setup() {
     const route = ref(parse(location.hash));
     const onHash = () => { route.value = parse(location.hash); window.scrollTo(0, 0); };
@@ -49,7 +51,7 @@ export default {
     }
     watch(route, () => { drawer.value = false; });
     const withMenu = computed(() => !!session.user && !['welcome', 'accept', 'loading'].includes(view.value));
-    const current = computed(() => (route.value.roomId || (view.value === 'home' ? 'home' : '')));
+    const current = computed(() => (route.value.roomId || (['home', 'me'].includes(view.value) ? view.value : '')));
 
     // Gangs for the menu and the home page.
     watch(() => [session.user && session.user.uid, session.profile && (session.profile.rooms || []).join(','), localRooms.value.length],
@@ -81,6 +83,7 @@ export default {
     <GangView v-else-if="view === 'room'" :room-id="route.roomId" />
     <ManageView v-else-if="view === 'manage'" :room-id="route.roomId" />
     <MeetupView v-else-if="view === 'meetup'" :room-id="route.roomId" :meet-id="route.meetId" />
+    <SettingsView v-else-if="view === 'me'" />
 
     <div class="toast" :class="toast.kind" v-if="toast.text" role="status">{{ toast.text }}</div>
   </main>

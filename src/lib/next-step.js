@@ -9,11 +9,12 @@ const names = (list) => list.map((p) => p.name).join(', ');
  * @param avail   saved entries: [{ pid, dates, voteDates, hidden }] (dates as "a,b" or array)
  * @param me      my pid
  * @param canRun  I created the meetup or look after the gang
+ * @param today   "YYYY-MM-DD": a meetup whose days are all past is stale
  * @returns { key, mine, label, detail, people, missing, entered, total }
  *   people = those counted (not "ไม่ไปรอบนี้"); missing = those without any free day yet.
  *   mine = true when the next move is mine; label = the button text for it.
  */
-export function nextStep({ m, roster, avail, me, canRun }) {
+export function nextStep({ m, roster, avail, me, canRun, today = '' }) {
   const byPid = new Map(avail.map((a) => [a.pid, a]));
   const counted = roster.filter((p) => !(byPid.get(p.pid) || {}).hidden);
   const missing = counted.filter((p) => !split((byPid.get(p.pid) || {}).dates).length);
@@ -24,6 +25,13 @@ export function nextStep({ m, roster, avail, me, canRun }) {
   const result = m.result || {};
   const mineEntry = byPid.get(me) || {};
   if (m.status !== 'open') return step('done', false, '', 'ปิดนัดแล้ว');
+  // Stale: the decided day, or every day it asked about, is already past.
+  const pastDay = (result.date && result.date < today) || (!result.date && m.range && m.range.to < today);
+  if (today && pastDay) {
+    return canRun
+      ? step('stale', true, 'ปิดนัด', result.date ? 'วันนัดผ่านไปแล้ว ปิดนัดได้เลย' : 'วันที่ถามผ่านไปหมดแล้ว ปิดนัดนี้ไหม?')
+      : step('stale-wait', false, '', 'วันผ่านไปแล้ว รอปิดนัด');
+  }
   if (mineEntry.hidden) return step('out', false, '', 'คุณไม่ไปรอบนี้');
   if (!split(mineEntry.dates).length) {
     return step('dates', true, 'ลงวันว่าง', missing.length === 1 ? 'ยังไม่ได้ลงวันว่าง · ขาดคุณคนเดียว' : 'ยังไม่ได้ลงวันว่าง');

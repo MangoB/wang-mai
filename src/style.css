@@ -10,8 +10,16 @@
   --r-sticker: 3px; --r-cell: 8px; --r-control: 12px; --r-sheet: 18px;
   color-scheme: light;
 }
+/* Dark: chosen in ตั้งค่า (data-theme="dark"), or the device's setting unless light was chosen. Keep both blocks the same. */
+:root[data-theme="dark"] {
+  --paper: #12151F; --card: #1B2030; --sunk: #161A26; --ink: #E8ECF5; --ink-2: #A3ABC2; --line: #2C3346;
+  --danger: #FF7A70; --danger-soft: #3A1E1D;
+  --gold: #F2C14E; --gold-soft: #2A2614; --gold-ink: #F2C14E;
+  --on-ink: #12151F; --on-ink-2: #3A4258;
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --paper: #12151F; --card: #1B2030; --sunk: #161A26; --ink: #E8ECF5; --ink-2: #A3ABC2; --line: #2C3346;
     --danger: #FF7A70; --danger-soft: #3A1E1D;
     --gold: #F2C14E; --gold-soft: #2A2614; --gold-ink: #F2C14E;
@@ -172,6 +180,7 @@ textarea.input { padding: 10px 14px; min-height: 72px; resize: vertical; }
 .side { width: 272px; flex: none; background: var(--card); border-right: 1px solid var(--line); display: flex; flex-direction: column;
   position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .side-head { display: flex; align-items: center; gap: 12px; padding: 20px 16px 14px; border-bottom: 1px solid var(--line); }
+.side-head:hover { background: var(--sunk); }
 .side-nav { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px 16px; border-top: 1px solid var(--line); }
 .nav-section { padding: 12px 12px 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }

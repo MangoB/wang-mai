@@ -488,6 +488,7 @@ function stopMeetup() {
   while (meetUnsubs.length) meetUnsubs.pop()();
   flushNow();
   Object.assign(meetup, { id: '', data: null, avail: [], places: [], draws: [], loaded: false });
+  Object.assign(mine, { dates: [], voteDates: [], votePlaces: [], hidden: false }); // never carry my days into the next meetup
 }
 
 export function openMeetup(roomId, meetId) {
@@ -537,8 +538,9 @@ function syncMine() {
   mine.hidden = a ? !!a.hidden : false;
 }
 
-let saveTimer = null; let saving = false; let dirty = false;
+let saveTimer = null; let saving = 0; let dirty = false;
 export const saveState = ref('');
+let saveChain = Promise.resolve();
 function queueSave() {
   dirty = true;
   saveState.value = 'กำลังบันทึก…';
@@ -546,27 +548,28 @@ function queueSave() {
   saveTimer = setTimeout(flush, 500);
 }
 function flushNow() { if (dirty) { clearTimeout(saveTimer); flush(); } }
-async function flush() {
+/** Snapshot my entry for the meetup on screen now, then write it after any save already on its way (so leaving a meetup never mixes two). */
+function flush() {
   const me = myMember.value;
-  if (saving || !me || !meetup.id) return;
-  saving = true;
-  let ok = true;
-  while (dirty) {
-    dirty = false;
-    try {
-      await setDoc(doc(db, 'rooms', room.id, 'meetups', meetup.id, 'avail', me.pid), {
-        dates: [...mine.dates].sort().join(','),
-        voteDates: [...mine.voteDates].sort().join(','),
-        votePlaces: [...mine.votePlaces],
-        // Keep whatever "ไม่ไปรอบนี้" says right now: a host may have changed it since this page loaded.
-        hidden: !!(meetup.avail.find((x) => x.pid === me.pid) || {}).hidden,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (e) { ok = false; say(explain(e), 'error'); }
-  }
-  saving = false;
-  saveState.value = ok ? 'บันทึกแล้ว' : '';
-  if (ok) setTimeout(() => { if (!dirty && !saving) saveState.value = ''; }, 1500);
+  if (!dirty || !me || !meetup.id) return;
+  dirty = false;
+  const target = doc(db, 'rooms', room.id, 'meetups', meetup.id, 'avail', me.pid);
+  const data = {
+    dates: [...mine.dates].sort().join(','),
+    voteDates: [...mine.voteDates].sort().join(','),
+    votePlaces: [...mine.votePlaces],
+    // Keep whatever "ไม่ไปรอบนี้" says right now: a host may have changed it since this page loaded.
+    hidden: !!(meetup.avail.find((x) => x.pid === me.pid) || {}).hidden,
+    updatedAt: serverTimestamp(),
+  };
+  saving++;
+  saveChain = saveChain
+    .then(() => setDoc(target, data))
+    .then(() => {
+      saveState.value = 'บันทึกแล้ว';
+      setTimeout(() => { if (!dirty && !saving) saveState.value = ''; }, 1500);
+    }, (e) => { saveState.value = ''; say(explain(e), 'error'); })
+    .finally(() => { saving--; });
 }
 window.addEventListener('pagehide', flushNow);
 

@@ -52,7 +52,7 @@ export default {
     </div>
 
     <p v-if="fromLink && busy" class="muted" style="margin: 0">กำลังเข้าจากลิงก์…</p>
-    <p v-if="error" class="sheet outlined" style="margin: 0">{{ error }}</p>
+    <p v-if="error" class="sheet outlined" role="alert" style="margin: 0">{{ error }}</p>
 
     <div class="sheet">
       <p v-if="inLineApp" class="small" style="margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--sunk)">{{ LINE_HINT }}</p>

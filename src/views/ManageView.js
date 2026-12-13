@@ -184,7 +184,7 @@ export default {
 
 
         <section v-if="myMember.kind === 'member' || isHost" class="stack" aria-labelledby="gang-h">
-          <h2 id="gang-h" style="font-size: 16px">แก๊งนี้</h2>
+          <h2 id="gang-h" style="font-size: 16px">{{ isHost ? 'แก๊งนี้' : 'สีของฉันในแก๊งนี้' }}</h2>
           <div class="sheet">
             <template v-if="myMember.kind === 'member'">
               <span style="font-weight: 600">สีของฉัน</span>

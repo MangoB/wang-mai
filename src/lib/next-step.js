@@ -26,6 +26,7 @@ export function nextStep({ m, roster, avail, me, canRun, today = '' }) {
   const mineEntry = byPid.get(me) || {};
   if (m.status !== 'open') return step('done', false, '', 'ปิดนัดแล้ว');
   // Stale: the decided day, or every day it asked about, is already past.
+  // shortcut: `today` is the page-load day, so a tab left open past midnight notices on the next load.
   const pastDay = (result.date && result.date < today) || (!result.date && m.range && m.range.to < today);
   if (today && pastDay) {
     return canRun

@@ -255,6 +255,9 @@ button.sum-item { cursor: pointer; text-decoration: underline dotted var(--ink-2
 .menu { position: relative; }
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
+/* Folded sections (not the ⋯ menus): a chevron that turns when open. */
+details.sheet.menu > summary::after { content: ''; width: 8px; height: 8px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(45deg); margin-left: 10px; flex: none; transition: transform .15s; }
+details.sheet.menu[open] > summary::after { transform: rotate(-135deg); }
 .menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(10, 14, 30, .18); }
 .menu-pop > * { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left; text-decoration: none; color: inherit; font-weight: 500; }
 .menu-pop > *:hover { background: var(--sunk); }

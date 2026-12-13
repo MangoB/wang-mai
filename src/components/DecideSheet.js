@@ -44,7 +44,7 @@ export default {
     }
     function pickOther() { if (other.value) choice.value = other.value; }
 
-    return { result, current, choice, other, busy, options, save, pickOther, todayKey, drawing, drawsLeft, fromDraw };
+    return { topDates, placesRanked, result, current, choice, other, busy, options, save, pickOther, todayKey, drawing, drawsLeft, fromDraw };
   },
   template: /* html */ `
   <div class="backdrop" @click.self="$emit('close')">
@@ -59,7 +59,7 @@ export default {
           <span v-if="o.gold" class="tag" style="background: var(--gold-soft); color: var(--gold-ink)">👑</span>
         </label>
       </div>
-      <button v-if="!drawing && options.length >= 2" type="button" class="linklike small" style="align-self: flex-start" @click="drawing = true">
+      <button v-if="!drawing && (kind === 'date' ? topDates : placesRanked).length >= 2" type="button" class="linklike small" style="align-self: flex-start" @click="drawing = true">
         เลือกไม่ได้? ให้ระบบสุ่ม ({{ drawsLeft > 0 ? 'เหลือ ' + drawsLeft + ' ครั้ง' : 'ดูผลสุ่ม' }})
       </button>
       <DrawPanel v-if="drawing" :only="kind" @decide="fromDraw" />

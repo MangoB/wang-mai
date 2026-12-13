@@ -173,8 +173,10 @@ export async function saveProfile(name, color) {
   if (session.profile) {
     await updateDoc(ref_, { name, color });
     // A new name shows in every gang; colours stay per gang (set in จัดการแก๊ง).
-    await Promise.all(home.gangs.filter((g) => g.me.uid === uid && g.me.name !== name)
-      .map((g) => updateDoc(doc(db, 'rooms', g.id, 'members', uid), { name }).catch(() => {})));
+    if (!home.loaded) await loadHome();
+    const res = await Promise.allSettled(home.gangs.filter((g) => g.me.uid === uid && g.me.name !== name)
+      .map((g) => updateDoc(doc(db, 'rooms', g.id, 'members', uid), { name })));
+    if (res.some((r) => r.status === 'rejected')) say('เปลี่ยนชื่อบางแก๊งไม่สำเร็จ ลองบันทึกอีกครั้ง', 'error');
     loadHome();
   }
   // First Google profile: gangs this browser joined through personal links go into the account's history.

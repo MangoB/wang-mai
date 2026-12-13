@@ -143,7 +143,7 @@ export default {
             <template v-else-if="meetupStep.key === 'vote'">โหวตวันที่อยากไปที่สุด ใน "วันที่น่าไปที่สุด" ใต้ปฏิทิน</template>
             <template v-else>{{ meetupStep.detail }}</template>
           </b>
-          <button v-if="['decide', 'close', 'stale'].includes(meetupStep.key)" type="button" class="btn primary" style="margin-top: 6px" @click="act">{{ confirmKey === 'close' ? 'ยังไม่ได้สรุปอะไร กดอีกครั้งเพื่อปิด' : meetupStep.label }}</button>
+          <button v-if="['decide', 'close', 'stale'].includes(meetupStep.key)" type="button" class="btn primary" style="margin-top: 6px" @click="act">{{ meetupStep.key === 'stale' && confirmKey === 'close' ? 'ยังไม่ได้สรุปอะไร กดอีกครั้งเพื่อปิด' : meetupStep.label }}</button>
         </div>
         <p v-else class="small muted" style="margin: 0">{{ meetupStep.detail }}<template v-if="meetupStep.key === 'wait' && myMember"> · <button type="button" class="linklike" @click="sending = true">ส่งเตือนในไลน์</button></template></p>
       </section>

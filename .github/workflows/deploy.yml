@@ -51,3 +51,18 @@ jobs:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # The live site must serve this version's entry files (a broken path would mean a blank page for everyone).
+      - name: Check the live site
+        run: |
+          base="${{ steps.deployment.outputs.page_url }}"
+          now=$(git rev-parse --short=10 HEAD)
+          for i in $(seq 1 12); do
+            curl -fsS "$base?check=$now" | grep -q "v/$now/src/main.js" && break
+            [ $i = 12 ] && { echo "index.html does not point at v/$now"; exit 1; }
+            sleep 10
+          done
+          for f in main.js store.js App.js style.css lib/next-step.js views/MeetupView.js; do
+            curl -fsS -o /dev/null "$base""v/$now/src/$f" || { echo "missing v/$now/src/$f"; exit 1; }
+          done
+          echo "live: v/$now"

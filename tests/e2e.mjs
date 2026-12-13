@@ -114,6 +114,8 @@ try {
     await page.getByLabel('ชื่อสถานที่').fill('หมูกระทะริมคลอง');
     await page.getByRole('button', { name: 'เพิ่มสถานที่' }).click();
     await page.getByRole('heading', { name: 'หมูกระทะริมคลอง' }).waitFor();
+    await page.getByRole('button', { name: '+ เสนอสถานที่' }).waitFor(); // with places listed, the form folds away
+    await shot('7-places');
   });
 
   await step('a gang member starts a meetup with ถามว่าว่างไหม? and runs it', async () => {
@@ -187,6 +189,7 @@ try {
     await dialog.getByRole('button', { name: 'สุ่มเลย' }).click();
     await dialog.getByText(/สุ่มได้ ครั้งที่ 1 จาก 3/).waitFor({ timeout: 10000 });
     await dialog.getByText(/โดย ทราย/).waitFor();
+    await shot('8-decide-draw');
     await dialog.getByRole('button', { name: 'ใช้สรุปวัน' }).click();
     await dialog.getByRole('button', { name: 'สรุปวันนี้' }).click();
     await page.getByText('หลักฐานการสุ่ม').waitFor({ timeout: 10000 }); // the evidence stays on the page for everyone
@@ -211,6 +214,15 @@ try {
     await page.getByTitle('เมนูนัด').click();
     await page.getByRole('button', { name: 'เปิดนัดอีกครั้ง' }).waitFor();
     await shot('4-meetup-done');
+  });
+
+  await step('manage gang keeps risky things under ขั้นสูง', async () => {
+    await page.goto(BASE + '/#manage-' + ROOM);
+    await page.getByRole('heading', { name: 'จัดการแก๊ง' }).waitFor({ timeout: 10000 });
+    assert.equal(await page.getByRole('button', { name: 'เปลี่ยนลิงก์' }).isVisible(), false);
+    await page.getByText('ขั้นสูง').click();
+    await page.getByRole('button', { name: 'เปลี่ยนลิงก์' }).waitFor();
+    await shot('9-manage');
   });
 
   await step('settings: choose the theme', async () => {

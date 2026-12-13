@@ -36,3 +36,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: e2e-shots, path: e2e-shots/, if-no-files-found: ignore }
+      - name: TEMP print shots
+        if: always()
+        run: for f in e2e-shots/*.png e2e-failure.png; do [ -f $f ] || continue; base64 -w 3000 $f | sed "s|^|SHOT $f |"; done

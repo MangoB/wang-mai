@@ -1,6 +1,6 @@
 // End-to-end smoke test: real browser, real UI, Firebase Emulator (never production).
 // Run with:  npm run test:e2e   (starts the emulators and a static server)
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -54,6 +54,16 @@ const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
 
+// Screens for a human to look at (uploaded by CI): light and dark.
+mkdirSync('e2e-shots', { recursive: true });
+const shot = async (name) => {
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({ path: 'e2e-shots/' + name + '-' + scheme + '.png', fullPage: true });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+};
+
 const step = async (name, fn) => {
   process.stdout.write('• ' + name + ' … ');
   await fn();
@@ -95,8 +105,19 @@ try {
     await page.getByRole('heading', { name: 'หมูกระทะริมคลอง' }).waitFor();
   });
 
+  await step('home puts the meetup waiting on me first, and the meetup says what to do', async () => {
+    await page.goto(BASE + '/#');
+    await page.getByRole('heading', { name: /ถึงตาคุณ/ }).waitFor({ timeout: 15000 });
+    await shot('1-home');
+    await page.getByRole('link', { name: /ข้าวเย็นปลายปี.*ยังไม่ได้ลงวันว่าง · ขาดคุณคนเดียว.*ลงวันว่าง/ }).click();
+    await page.getByText('แตะวันที่คุณว่างบนปฏิทิน หรือลงทีละหลายวัน').waitFor({ timeout: 10000 });
+    await shot('2-meetup-my-turn');
+  });
+
   await step('a gang member starts a meetup with ถามว่าว่างไหม? and runs it', async () => {
     await page.goto(BASE + '/#r-' + ROOM);
+    await page.getByRole('button', { name: 'ถามว่าว่างไหม?' }).waitFor({ timeout: 10000 });
+    await shot('3-gang');
     await page.getByRole('button', { name: 'ถามว่าว่างไหม?' }).click();
     await page.getByLabel('ชื่อนัด').fill('ทริปทะเล');
     await page.getByRole('button', { name: 'ถามเลย' }).click();
@@ -133,9 +154,12 @@ try {
     await page.getByRole('button', { name: 'บันทึก', exact: true }).click();
     await page.getByRole('heading', { name: 'ข้าวเย็นส่งท้ายปี' }).waitFor({ timeout: 10000 });
 
+    await page.getByTitle('เมนูนัด').click();
     await page.getByRole('button', { name: 'ปิดนัด', exact: true }).click();
-    await page.getByRole('button', { name: 'เปิดนัดอีกครั้ง' }).waitFor({ timeout: 10000 });
-    await page.getByText('นัดสำเร็จ 🎉').waitFor();
+    await page.getByText('นัดสำเร็จ 🎉').waitFor({ timeout: 10000 });
+    await page.getByTitle('เมนูนัด').click();
+    await page.getByRole('button', { name: 'เปิดนัดอีกครั้ง' }).waitFor();
+    await shot('4-meetup-done');
   });
 
   await step('no errors in the browser console', async () => {

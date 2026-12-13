@@ -11,6 +11,7 @@ import { db, auth } from './firebase.js';
 import { pickColor } from './lib/palette.js';
 import { newRoomCode, newGuestCode, newPid, isRoomCode, isGuestCode } from './lib/codes.js';
 import { keyOfDate, startOfToday } from './lib/dates.js';
+import { nextStep, byUrgency } from './lib/next-step.js';
 
 export const today = startOfToday();
 export const todayKey = keyOfDate(today);
@@ -765,7 +766,8 @@ export async function loadHome() {
         meetups = q.docs.map((d) => ({ id: d.id, ...d.data() }));
       }
       const gang = members.filter((m) => !m.meetId);
-      return { id, name: rs.data().name, role: me.role, guestOf: me.meetId || '', me, gang, meetups };
+      await loadAvail(id, meetups.filter((m) => m.status === 'open').map((m) => m.id));
+      return { id, name: rs.data().name, role: me.role, guestOf: me.meetId || '', me, gang, members, meetups };
     } catch { return null; } // removed, blocked or deleted: skip
   }));
   home.gangs = gangs.filter(Boolean);
@@ -773,8 +775,48 @@ export async function loadHome() {
   home.loaded = true;
 }
 
-/** Open meetups across all my gangs, newest first. */
-export const recentMeetups = computed(() => home.gangs
-  .flatMap((g) => g.meetups.filter((m) => m.status === 'open').map((m) => ({ ...m, gangId: g.id, gangName: g.name })))
-  .sort((a, b) => ((b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0) - (a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0))));
+// ----- what to do next in each open meetup -----
+/** Saved entries per open meetup ('gang/meetup' → avail[]), read once for Home and Gang; the open meetup keeps it live. */
+const availCache = reactive({});
+export async function loadAvail(roomId, meetIds) {
+  await Promise.all(meetIds.map(async (id) => {
+    try {
+      const s = await getDocs(collection(db, 'rooms', roomId, 'meetups', id, 'avail'));
+      availCache[roomId + '/' + id] = s.docs.map((d) => ({ pid: d.id, ...d.data() }));
+    } catch { /* not allowed to read it (e.g. removed): no status */ }
+  }));
+}
+watch(() => meetup.avail, (a) => { if (room.id && meetup.id) availCache[room.id + '/' + meetup.id] = a; });
+
+/** Next step for me in meetup m of a gang, given that gang's people and my member doc. */
+function stepIn(gangId, m, members, me) {
+  const roster = members.filter((p) => !p.meetId || p.meetId === m.id);
+  const canRun = !me.meetId && (['owner', 'cohost'].includes(me.role) || m.createdBy === me.pid);
+  return nextStep({ m, roster, avail: availCache[gangId + '/' + m.id] || [], me: me.pid, canRun });
+}
+
+/** Open meetups across all my gangs: my moves first, then those waiting on others. */
+export const homeMeetups = computed(() => byUrgency(home.gangs.flatMap((g) => g.meetups
+  .filter((m) => m.status === 'open')
+  .map((m) => ({ m, gangId: g.id, gangName: g.name, step: stepIn(g.id, m, g.members, g.me) })))));
+
+/** The open gang's meetups, the same way. */
+export const gangMeetups = computed(() => {
+  const me = myMember.value;
+  if (!me) return [];
+  return byUrgency(room.meetups.filter((m) => m.status === 'open')
+    .map((m) => ({ m, gangId: room.id, gangName: room.data && room.data.name, step: stepIn(room.id, m, people.value, me) })));
+});
+watch(() => room.id + ':' + room.meetups.filter((m) => m.status === 'open').map((m) => m.id).join(','), () => {
+  if (room.id) loadAvail(room.id, room.meetups.filter((m) => m.status === 'open' && !availCache[room.id + '/' + m.id]).map((m) => m.id));
+});
+
+/** My next step in the meetup on screen, with my unsaved edits counted. */
+export const meetupStep = computed(() => {
+  const me = myMember.value;
+  if (!me || !meetup.data) return null;
+  const avail = [...meetup.avail.filter((a) => a.pid !== me.pid),
+    { pid: me.pid, dates: mine.dates, voteDates: mine.voteDates, hidden: meetup.avail.some((a) => a.pid === me.pid && a.hidden) }];
+  return nextStep({ m: meetup.data, roster: meetRoster.value, avail, me: me.pid, canRun: canRun.value });
+});
 

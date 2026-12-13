@@ -33,3 +33,6 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: e2e-failure, path: e2e-failure.png, if-no-files-found: ignore }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-shots, path: e2e-shots/, if-no-files-found: ignore }

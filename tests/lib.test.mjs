@@ -8,3 +8,32 @@ test('pickColor keeps a free colour and replaces a taken one', () => {
   assert.equal(pickColor(1, [0, 1, 2]), 3);
   assert.equal(freeColor([...Array(12).keys()]), 0);
 });
+
+import { nextStep, byUrgency } from '../src/lib/next-step.js';
+
+test('nextStep: my move first, then waiting on others', () => {
+  const roster = [{ pid: 'a', name: 'เอ' }, { pid: 'b', name: 'บี' }, { pid: 'c', name: 'ซี' }];
+  const open = { status: 'open', result: null };
+  const run = (avail, extra = {}) => nextStep({ m: open, roster, avail, me: 'a', canRun: false, ...extra });
+
+  assert.equal(run([]).key, 'dates');
+  assert.equal(run([{ pid: 'b', dates: 'x' }, { pid: 'c', dates: 'x' }]).detail, 'ยังไม่ได้ลงวันว่าง · ขาดคุณคนเดียว');
+  assert.equal(run([{ pid: 'a', hidden: true }]).key, 'out');
+  assert.equal(run([{ pid: 'a', dates: '2027-01-01' }]).key, 'vote');
+  const wait = run([{ pid: 'a', dates: 'x', voteDates: 'x' }, { pid: 'b', dates: 'x' }]);
+  assert.equal(wait.key, 'wait');
+  assert.equal(wait.detail, 'รอ ซี ลงวัน');
+  assert.deepEqual([wait.entered, wait.total], [2, 3]);
+  // someone not going is not waited for
+  assert.equal(run([{ pid: 'a', dates: 'x', voteDates: 'x' }, { pid: 'b', dates: 'x' }, { pid: 'c', hidden: true }]).key, 'decide-wait');
+
+  const all = [{ pid: 'a', dates: 'x' }, { pid: 'b', dates: 'x' }, { pid: 'c', dates: 'x' }];
+  assert.equal(run(all, { canRun: true }).key, 'decide');
+  assert.equal(nextStep({ m: { status: 'open', result: { date: '2027-01-01' } }, roster, avail: all, me: 'a', canRun: true }).key, 'close');
+  assert.equal(nextStep({ m: { status: 'done' }, roster, avail: all, me: 'a', canRun: true }).key, 'done');
+});
+
+test('byUrgency puts my moves first', () => {
+  const s = (mine, at) => ({ step: { mine }, m: { createdAt: { toMillis: () => at } } });
+  assert.deepEqual(byUrgency([s(false, 3), s(true, 1), s(true, 2)]).map((x) => x.m.createdAt.toMillis()), [2, 1, 3]);
+});

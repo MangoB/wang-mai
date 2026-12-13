@@ -72,7 +72,7 @@ export default {
     const notGoing = computed(() => !!myMember.value && hiddenPids.value.has(myMember.value.pid));
     const guests = computed(() => meetRoster.value.filter((p) => p.meetId).length);
     const creator = computed(() => meetup.data && personByPid.value.get(meetup.data.createdBy));
-    const entered = computed(() => meetPeople.value.filter((p) => meetup.avail.some((a) => a.pid === p.pid && a.dates)).length);
+    const entered = computed(() => (meetupStep.value ? meetupStep.value.entered : 0)); // counts my unsaved taps too
 
     // ----- next step: the one thing that stands out -----
     const STEPS = ['ลงวัน', 'โหวต', 'สรุป'];

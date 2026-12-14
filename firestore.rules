@@ -169,11 +169,23 @@ service cloud.firestore {
       match /invites/{c} {
         allow get: if signedIn();
         allow list: if isHost(roomId);
+        // A new person's pid comes from the code itself (unique, so nobody can pose as someone else). A host may
+        // reissue a lost link: same pid, and the old link is deleted in the same batch (its devices lose access).
+        // Only for someone who still depends on that link: unclaimed, or claimed by a guest (not by someone who has
+        // since signed in with Google — their access no longer comes from the link, so a new one would be a copy of them).
+        function oldInvite(d) { return get(docPath('rooms/' + roomId + '/invites/' + d.replaces)).data; }
+        function reissues(d) {
+          return isHost(roomId) && code8(d.get('replaces', null)) && d.replaces != c
+            && oldInvite(d).pid == d.pid
+            && (oldInvite(d).claimedBy == null
+                || get(docPath('rooms/' + roomId + '/members/' + oldInvite(d).claimedBy)).data.kind == 'guest')
+            && !existsAfter(docPath('rooms/' + roomId + '/invites/' + d.replaces));
+        }
         allow create: if (isHost(roomId) || createsOwnMeetupGuest(roomId)) && code8(c)
-          && request.resource.data.keys().hasOnly(['name', 'color', 'pid', 'claimedBy', 'createdBy', 'createdAt', 'meetId'])
+          && request.resource.data.keys().hasOnly(['name', 'color', 'pid', 'claimedBy', 'createdBy', 'createdAt', 'meetId', 'replaces'])
           && meetScope(request.resource.data)
           && str(request.resource.data.name, 1, 30) && personColor(request.resource.data.color)
-          && str(request.resource.data.pid, 20, 40)
+          && (request.resource.data.pid == 'g_' + c || reissues(request.resource.data))
           && request.resource.data.claimedBy == null
           && request.resource.data.createdBy == uid()
           && request.resource.data.createdAt == request.time;
@@ -195,8 +207,9 @@ service cloud.firestore {
         // Runs this meetup: its creator, or the gang's owner and co-hosts.
         function canRun() { return isHost(roomId) || (inGang(roomId) && meetupData().createdBy == member(roomId).pid); }
         function validResult(r) {
-          return r == null || (r is map && r.keys().hasOnly(['date', 'placeId', 'placeTitle', 'placeUrl'])
+          return r == null || (r is map && r.keys().hasOnly(['date', 'time', 'placeId', 'placeTitle', 'placeUrl'])
             && str(r.get('date', ''), 0, 10) && str(r.get('placeId', ''), 0, 60)
+            && (r.get('time', '') == '' || (r.time is string && r.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')))
             && str(r.get('placeTitle', ''), 0, 80) && str(r.get('placeUrl', ''), 0, 500));
         }
         // The days a meetup asks about (optional; set when it starts).

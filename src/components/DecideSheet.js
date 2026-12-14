@@ -14,6 +14,7 @@ export default {
     const current = computed(() => (props.kind === 'date' ? result.value.date : result.value.placeId) || '');
     const choice = ref(props.preset || current.value);
     const other = ref('');
+    const time = ref(result.value.time || ''); // optional: "HH:MM"; empty = all day
     const drawing = ref(false); // "ให้ระบบสุ่ม": pick from a random draw instead
     const drawsLeft = computed(() => 3 - ((meetup.data && meetup.data.drawCount && meetup.data.drawCount[props.kind]) || 0));
     function fromDraw(d) { choice.value = d.value; drawing.value = false; }
@@ -36,7 +37,7 @@ export default {
     async function save(value) {
       busy.value = true;
       try {
-        if (props.kind === 'date') await decideDate(value); else await decidePlace(value);
+        if (props.kind === 'date') await decideDate(value, time.value); else await decidePlace(value);
         say(value ? (props.kind === 'date' ? 'สรุปวันแล้ว' : 'สรุปสถานที่แล้ว') : 'ยกเลิกการสรุปแล้ว');
         emit('close');
       } catch (e) { say(explain(e), 'error'); }
@@ -44,7 +45,7 @@ export default {
     }
     function pickOther() { if (other.value) choice.value = other.value; }
 
-    return { topDates, placesRanked, result, current, choice, other, busy, options, save, pickOther, todayKey, drawing, drawsLeft, fromDraw };
+    return { topDates, placesRanked, result, current, choice, other, time, busy, options, save, pickOther, todayKey, drawing, drawsLeft, fromDraw };
   },
   template: /* html */ `
   <div class="backdrop" @click.self="$emit('close')">
@@ -66,6 +67,11 @@ export default {
       <div v-if="kind === 'date'" class="row">
         <label for="decide-other" class="small muted">วันอื่น</label>
         <input id="decide-other" class="input grow" type="date" :min="todayKey" v-model="other" @change="pickOther">
+      </div>
+      <div v-if="kind === 'date'" class="row">
+        <label for="decide-time" class="small muted">เวลา</label>
+        <input id="decide-time" class="input" style="width: auto" type="time" v-model="time">
+        <span class="small muted">ไม่ใส่ก็ได้</span>
       </div>
       <div class="row" style="justify-content: flex-end">
         <button v-if="current" type="button" class="btn ghost" :disabled="busy" @click="save('')">ยังไม่สรุป</button>

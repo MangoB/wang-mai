@@ -31,7 +31,7 @@ export default {
     function decide(kind, preset = '') { deciding.kind = kind; deciding.preset = preset; }
     const dayLabel = computed(() => {
       if (!result.value.date) return '';
-      return WD_LONG[parseKey(result.value.date).getDay()] + ' ' + fmtShort(result.value.date);
+      return WD_LONG[parseKey(result.value.date).getDay()] + ' ' + fmtShort(result.value.date) + (result.value.time ? ' · ' + result.value.time + ' น.' : '');
     });
     const stub = computed(() => {
       if (!result.value.date) return null;
@@ -44,7 +44,7 @@ export default {
     const calEvent = computed(() => {
       if (!result.value.date || !meetup.data) return null;
       const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || '';
-      return { title: meetup.data.title, date: result.value.date, place: result.value.placeTitle || '', details: meetupLink(meetup.id), tz };
+      return { title: meetup.data.title, date: result.value.date, time: result.value.time || '', place: result.value.placeTitle || '', details: meetupLink(meetup.id), tz };
     });
     const gcalUrl = computed(() => (calEvent.value ? googleCalendarUrl(calEvent.value) : ''));
     function downloadIcs() {
@@ -190,7 +190,7 @@ export default {
       </section>
       <section v-else class="done-ticket ticket" aria-label="นัดสำเร็จ">
         <div class="stub">
-          <template v-if="stub"><span class="small" style="font-weight: 600">{{ stub.m }}</span><b>{{ stub.d }}</b><span class="small">{{ stub.wd }}</span></template>
+          <template v-if="stub"><span class="small" style="font-weight: 600">{{ stub.m }}</span><b>{{ stub.d }}</b><span class="small">{{ stub.wd }}</span><span v-if="result.time" class="small" style="font-weight: 600">{{ result.time }} น.</span></template>
           <b v-else aria-label="ไม่ได้ระบุวัน">–</b>
         </div>
         <div class="body">

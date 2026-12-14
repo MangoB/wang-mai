@@ -1,7 +1,7 @@
 import { ref, reactive, computed, watch } from 'vue';
 import {
   room, openRoom, watchInvites, myMember, isHost, isOwner, people, takenColors, setMyColor, setScope, setInviteScope,
-  createInvite, deleteInvite, setRole, blockMember, unblockMember, removeMember, rotateRoomCode, leaveRoom, deleteRoom, renameRoom,
+  createInvite, reissueInvite, deleteInvite, setRole, blockMember, unblockMember, removeMember, rotateRoomCode, leaveRoom, deleteRoom, renameRoom,
   gangLink, guestLink, ROLE_LABEL, say, explain,
 } from '../store.js';
 import { COLORS, chipStyle, freeColor } from '../lib/palette.js';
@@ -51,6 +51,14 @@ export default {
       inv.busy = false;
     }
     const pending = computed(() => room.invites.filter((i) => !i.claimedBy));
+    // Lost link: same person, same days and votes; the old link and its devices stop working.
+    async function reissue(m) {
+      try {
+        inv.lastCode = await reissueInvite(m);
+        openMenu.value = '';
+        say('ออกลิงก์ใหม่ให้ ' + m.name + ' แล้ว ส่งได้จาก "ลิงก์ที่ยังไม่มีคนใช้" ลิงก์เดิมใช้ไม่ได้แล้ว');
+      } catch (e) { say(e.code ? explain(e) : e.message, 'error'); }
+    }
     const personalMessage = (i) => (i.meetId ? 'ว่างไหม? 📅 ' + meetTitle(i.meetId) : 'มาเข้าแก๊ง "' + room.data.name + '" ใน ว่างไหม กันนะ')
       + '\nลิงก์ของ ' + i.name + ' (ของคุณคนเดียว อย่าส่งต่อนะ)\n' + guestLink(i.code);
     async function changeInviteScope(i, meetId) {
@@ -85,7 +93,7 @@ export default {
 
     return {
       room, myMember, isHost, isOwner, people, blocked, gangCount, guestCount, openMenu, confirm, act, send, meetTitle,
-      gangMessage, rotate, inv, inUse, submitInvite, pending, personalMessage, changeInviteScope, canManage, changeScope, toggleCohost,
+      gangMessage, rotate, inv, inUse, submitInvite, reissue, pending, personalMessage, changeInviteScope, canManage, changeScope, toggleCohost,
       takenColors, chooseColor, swatchLabel, rename, leave, destroy, blockMember, unblockMember, removeMember, deleteInvite,
       COLORS, chipStyle, prettyCode, gangLink, copyText, ROLE_LABEL,
     };
@@ -157,6 +165,7 @@ export default {
                     <option v-for="x in room.meetups" :key="x.id" :value="x.id">แขกเฉพาะ {{ x.title }}</option>
                   </select>
                 </label>
+                <button v-if="isHost && m.kind === 'guest' && m.inviteCode" class="btn sm" @click="act('re-' + m.uid, () => reissue(m))">{{ confirm === 're-' + m.uid ? 'กดอีกครั้ง: ลิงก์เดิมจะใช้ไม่ได้' : 'ทำลิงก์หาย? ออกลิงก์ใหม่' }}</button>
                 <button class="btn sm" @click="act('rm-' + m.uid, () => removeMember(m), 'นำออกแล้ว')">{{ confirm === 'rm-' + m.uid ? 'กดอีกครั้งเพื่อนำออก' : 'นำออก' }}</button>
                 <button class="btn sm danger" @click="act('bl-' + m.uid, () => blockMember(m), 'บล็อกแล้ว')">{{ confirm === 'bl-' + m.uid ? 'กดอีกครั้งเพื่อบล็อก' : 'บล็อก' }}</button>
               </div>

@@ -11,14 +11,16 @@ joinCodes/{gangCode}                      roomId, name                          
 rooms/{roomId}                            name, ownerUid, joinCode, createdAt
   members/{uid}                           name, color, kind(member|guest), role(owner|cohost|participant),
                                           status(active|blocked), pid, joinCode? | inviteCode?, joinedAt, meetId?
-  invites/{guestCode}                     name, color, pid, claimedBy, createdBy, createdAt, meetId?
-  meetups/{meetId}                        title, status(open|done), result{date, placeId, placeTitle, placeUrl}|null, drawCount{date, place}, createdBy(pid), createdAt, range{from, to}?
+  invites/{guestCode}                     name, color, pid, claimedBy, createdBy, createdAt, meetId?, replaces?
+  meetups/{meetId}                        title, status(open|done), result{date, time?, placeId, placeTitle, placeUrl}|null, drawCount{date, place}, createdBy(pid), createdAt, range{from, to}?
     avail/{pid}                           dates "YYYY-MM-DD,…", voteDates "…", votePlaces[], hidden, updatedAt, name?, color?
     places/{placeId}                      title, mapsUrl, gPlaceId, address, note, pid, createdAt
     draws/{drawId}                        kind(date|place), candidates[], result, n(1–3), pid, at   ← สร้างได้อย่างเดียว
 ```
 
-- **pid** = ตัวตนของคนในแก๊งที่ไม่เปลี่ยนตามเครื่อง: member ใช้ uid, guest ใช้ `pid` ที่ gen ตอนสร้าง invite
+- **pid** = ตัวตนของคนในแก๊งที่ไม่เปลี่ยนตามเครื่อง: member ใช้ uid, คนที่ใช้ลิงก์ส่วนตัวใช้ `g_<รหัสส่วนตัว>` (rules บังคับ ตั้งแต่ ธ.ค. 2026 กันการปลอมเป็นคนอื่น; ลิงก์เก่ามี pid แบบสุ่ม `g_…` 22 ตัว หรือ `pe…` จาก v1)
+- **replaces** (invites) = ออกลิงก์ใหม่ให้คนเดิม: pid เดียวกับลิงก์เก่า และต้องลบลิงก์เก่าใน batch เดียวกัน (เครื่องเก่าหมดสิทธิ์) เฉพาะผู้สร้าง/ผู้ดูแลแก๊ง
+- **result.time** = เวลานัด `HH:MM` (ไม่ใส่ = ทั้งวัน)
 - **kind guest → member**: guest ที่ล็อกอิน Google (ผูกกับ uid เดิม) เปลี่ยน `kind` เป็น member และใช้ชื่อโปรไฟล์ได้เอง pid เดิมไม่เปลี่ยน ข้อมูลในนัดจึงตามมาครบ และไม่ต้องพึ่งลิงก์ส่วนตัวอีก
 - **color** = เลข 0–11 ชี้ไปที่ชุดสีประจำตัวใน design system (`docs/design-system.md`) ไม่เก็บ hex สีใน `users` เป็นแค่ค่าเริ่มต้น สีจริงของแต่ละห้องอยู่ใน `members` ถ้าตอนเข้าห้องมีคนใช้สีนี้แล้ว แอปเลือกสีที่ว่างให้ (member เปลี่ยนเองได้ในจัดการแก๊ง, สีของคนที่ใช้ลิงก์ส่วนตัว คนสร้างลิงก์เป็นคนเลือก)
 - **meetId** (members, invites) = แขกเฉพาะนัดนั้น เห็นและแก้ได้แค่นัดนั้น และนับรวมแค่ในนัดนั้น ไม่มี field นี้ = สมาชิกแก๊ง (ทุกนัด) ผู้สร้าง/ผู้ดูแลแก๊งตั้งได้ ผู้สร้างนัดสร้างลิงก์ส่วนตัวที่มี meetId ของนัดตัวเองได้ ตอนกดลิงก์ ค่านี้ถูกคัดลอกจาก invite

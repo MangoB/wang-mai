@@ -41,11 +41,6 @@ export function fmtShort(k) {
   return d.getDate() + ' ' + MSHORT[d.getMonth()];
 }
 
-export function fmtWeekday(k, today = startOfToday()) {
-  const d = parseKey(k);
-  return 'วัน' + WD_LONG[d.getDay()] + (d.getFullYear() !== today.getFullYear() ? ' ' + be(d.getFullYear()) : '');
-}
-
 export function fmtLong(k) {
   const d = parseKey(k);
   return 'วัน' + WD_LONG[d.getDay()] + 'ที่ ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + be(d.getFullYear());

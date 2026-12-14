@@ -544,7 +544,9 @@ export function openMeetup(roomId, meetId) {
   stopMeetup();
   meetup.id = meetId;
   const base = ['rooms', roomId, 'meetups', meetId];
-  const fail = (e) => say(explain(e), 'error');
+  // A guest invited to one meetup who opens another (typed URL) is not "removed": say what's true.
+  const onlyOther = () => myMember.value && myMember.value.meetId && myMember.value.meetId !== meetId;
+  const fail = (e) => say(onlyOther() ? 'ลิงก์ของคุณใช้ได้กับนัดที่ได้รับเชิญเท่านั้น' : explain(e), 'error');
   meetUnsubs.push(onSnapshot(doc(db, ...base), (s) => {
     meetup.data = s.exists() ? { id: s.id, ...s.data() } : null;
     meetup.loaded = true;

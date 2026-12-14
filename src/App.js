@@ -77,7 +77,7 @@ export default {
     </header>
 
     <p v-if="view === 'loading'" class="muted">กำลังโหลด…</p>
-    <WelcomeView v-else-if="view === 'welcome'" :room-code="route.roomCode || ''" :guest-code="route.guestCode || ''" />
+    <WelcomeView v-else-if="view === 'welcome'" :key="(route.roomCode || '') + '-' + (route.guestCode || '')" :room-code="route.roomCode || ''" :guest-code="route.guestCode || ''" />
     <AcceptView v-else-if="view === 'accept'" :code="route.code" />
     <HomeView v-else-if="view === 'home'" :start-creating="!!route.create" />
     <GangView v-else-if="view === 'room'" :room-id="route.roomId" />

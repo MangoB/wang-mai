@@ -72,7 +72,10 @@ const step = async (name, fn) => {
 
 try {
   await step('guest joins with a personal link', async () => {
-    await page.goto(BASE + '/#j-' + ROOM_CODE + '-' + GUEST_CODE);
+    // Tab already open on the welcome page, then the link arrives: only the # changes (no reload).
+    await page.goto(BASE + '/');
+    await page.getByRole('button', { name: 'เข้าด้วย Google' }).waitFor();
+    await page.evaluate((h) => { location.hash = h; }, '#j-' + ROOM_CODE + '-' + GUEST_CODE);
     await page.getByRole('heading', { name: 'แก๊งมหาลัย' }).waitFor({ timeout: 15000 });
   });
 

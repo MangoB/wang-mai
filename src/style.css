@@ -206,7 +206,7 @@ textarea.input { padding: 10px 14px; min-height: 72px; resize: vertical; }
 }
 
 /* ---------- meetup: tab bar is the strongest thing below the title ---------- */
-.tabbar { position: sticky; top: 8px; z-index: 5; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px;
+.tabbar { position: sticky; top: 8px; z-index: 5; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px;
   background: var(--ink); border-radius: 16px; box-shadow: 0 6px 16px -8px rgba(18, 21, 31, .55); }
 .tabbar button { border: 0; background: transparent; color: var(--on-ink-2); border-radius: 12px; padding: 8px 4px; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; gap: 2px; }

@@ -15,7 +15,7 @@ export default {
 
     async function join() {
       error.value = '';
-      const rc = cleanCode(room.value);
+      const rc = room.value.trim().length > 9 ? room.value.trim() : cleanCode(room.value); // a gang id from a link stays as is
       const gc = cleanCode(guest.value);
       if (!gc) { error.value = 'ใส่รหัสส่วนตัวด้วย หรือเข้าด้วย Google'; return; }
       busy.value = true;

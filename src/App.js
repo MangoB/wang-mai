@@ -15,7 +15,8 @@ import AdminView from './views/AdminView.js';
 function parse(hash) {
   const h = (hash || '').replace(/^#/, '');
   let m;
-  if ((m = h.match(/^j-([A-Za-z0-9]{6})-([A-Za-z0-9]{8})$/))) return { name: 'join', roomCode: m[1].toUpperCase(), guestCode: m[2].toUpperCase() };
+  // Personal link: #j-{gangId}-{personalCode} (older links: #j-{gangCode}-{personalCode}).
+  if ((m = h.match(/^j-([A-Za-z0-9]{6,40})-([A-Za-z0-9]{8})$/))) return { name: 'join', roomCode: m[1].length === 6 ? m[1].toUpperCase() : m[1], guestCode: m[2].toUpperCase() };
   if (h === 'new') return { name: 'home', create: true };
   if (h === 'me') return { name: 'me' };
   if (h === 'admin') return { name: 'admin' };

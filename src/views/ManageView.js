@@ -2,7 +2,7 @@ import { ref, reactive, computed, watch } from 'vue';
 import {
   room, openRoom, watchInvites, myMember, isHost, isOwner, people, takenColors, setMyColor, setScope, setInviteScope,
   createInvite, reissueInvite, deleteInvite, setRole, blockMember, unblockMember, removeMember, rotateRoomCode, leaveRoom, deleteRoom, renameRoom, transferOwnership,
-  gangLink, guestLink, ROLE_LABEL, say, explain,
+  gangLink, guestLink, gangCode, linkOf, ROLE_LABEL, say, explain,
 } from '../store.js';
 import { COLORS, chipStyle, freeColor } from '../lib/palette.js';
 import { prettyCode } from '../lib/codes.js';
@@ -33,7 +33,7 @@ export default {
 
     // ----- ลิงก์แก๊ง -----
     const gangMessage = computed(() => room.data
-      ? 'มาเข้าแก๊ง "' + room.data.name + '" ใน ว่างไหม กันนะ\n' + gangLink(room.data.joinCode) : '');
+      ? 'มาเข้าแก๊ง "' + room.data.name + '" ใน ว่างไหม กันนะ\n' + gangLink(gangCode.value) : '');
     async function rotate() {
       try { const c = await rotateRoomCode(); say('ลิงก์แก๊งใหม่พร้อมแล้ว (รหัส ' + prettyCode(c) + ')'); } catch (e) { say(explain(e), 'error'); }
     }
@@ -67,7 +67,9 @@ export default {
 
     // ----- สมาชิก -----
     const openMenu = ref('');
-    const canManage = (m) => isHost.value && m.role !== 'owner' && !(myMember.value && m.uid === myMember.value.uid);
+    // A co-host manages participants; the owner manages everyone (rules say the same).
+    const canManage = (m) => isHost.value && m.role !== 'owner' && !(myMember.value && m.uid === myMember.value.uid)
+      && (m.role === 'participant' || isOwner.value);
     const blocked = computed(() => room.members.filter((m) => m.status === 'blocked'));
     const gangCount = computed(() => people.value.filter((p) => !p.meetId).length);
     const guestCount = computed(() => people.value.length - gangCount.value);
@@ -117,7 +119,7 @@ export default {
       gangMessage, rotate, inv, inUse, submitInvite, reissue, pending, personalMessage, changeInviteScope, canManage, changeScope, toggleCohost,
       canTake, handover, transfer, wipe,
       takenColors, chooseColor, swatchLabel, rename, leave, destroy, blockMember, unblockMember, removeMember, deleteInvite,
-      COLORS, chipStyle, prettyCode, gangLink, copyText, ROLE_LABEL,
+      COLORS, chipStyle, prettyCode, gangLink, gangCode, linkOf, copyText, ROLE_LABEL,
     };
   },
   template: /* html */ `
@@ -136,11 +138,11 @@ export default {
           <div class="ink-band stack">
             <b>ลิงก์แก๊ง</b>
             <span class="small muted">ส่งลงกลุ่มได้ เพื่อนล็อกอิน Google แล้วกดรับคำชวนก็เข้าแก๊ง</span>
-            <span class="small" style="overflow-wrap: anywhere">{{ gangLink(room.data.joinCode) }}</span>
+            <span class="small" style="overflow-wrap: anywhere">{{ gangLink(gangCode) }}</span>
             <div class="row">
               <button class="btn sm" style="background: var(--on-ink); color: var(--ink); border: 0" @click="send(gangMessage, 'คัดลอกลิงก์แก๊งแล้ว')">ส่งลิงก์แก๊ง</button>
             </div>
-            <span class="small muted">รหัสแก๊ง <span class="code-pill">{{ prettyCode(room.data.joinCode) }}</span></span>
+            <span class="small muted">รหัสแก๊ง <span class="code-pill">{{ prettyCode(gangCode) }}</span></span>
           </div>
 
           <form class="sheet" @submit.prevent="submitInvite">
@@ -188,7 +190,7 @@ export default {
                     <option v-for="x in room.meetups" :key="x.id" :value="x.id">แขกเฉพาะ {{ x.title }}</option>
                   </select>
                 </label>
-                <button v-if="isHost && m.kind === 'guest' && m.inviteCode" class="btn sm" @click="act('re-' + m.uid, () => reissue(m))">{{ confirm === 're-' + m.uid ? 'กดอีกครั้ง: ลิงก์เดิมจะใช้ไม่ได้' : 'ทำลิงก์หาย? ออกลิงก์ใหม่' }}</button>
+                <button v-if="isHost && m.kind === 'guest' && linkOf(m)" class="btn sm" @click="act('re-' + m.uid, () => reissue(m))">{{ confirm === 're-' + m.uid ? 'กดอีกครั้ง: ลิงก์เดิมจะใช้ไม่ได้' : 'ทำลิงก์หาย? ออกลิงก์ใหม่' }}</button>
                 <button class="btn sm" @click="act('rm-' + m.uid, () => removeMember(m), 'นำออกแล้ว')">{{ confirm === 'rm-' + m.uid ? 'กดอีกครั้งเพื่อนำออก' : 'นำออก' }}</button>
                 <button class="btn sm danger" @click="act('bl-' + m.uid, () => blockMember(m), 'บล็อกแล้ว')">{{ confirm === 'bl-' + m.uid ? 'กดอีกครั้งเพื่อบล็อก' : 'บล็อก' }}</button>
               </div>

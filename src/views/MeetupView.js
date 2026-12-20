@@ -121,6 +121,7 @@ export default {
       room, meetup, canRun, canOwn, isOpen, saveState, deleting, helping, helperPids, tab, sending, result, deciding, decide, dayLabel, confirmKey, close, reopen, remove,
       meetPeople, meetRoster, myMember, hiddenPids, toggleHidden, notGoing, stub, guests, creator, entered, chipStyle, rename,
       meetupStep, STEPS, stepAt, menu, closeMenu, act, gcalUrl, downloadIcs,
+      isHttps: (u) => typeof u === 'string' && u.startsWith('https://'),
     };
   },
   template: /* html */ `
@@ -206,7 +207,7 @@ export default {
         <div class="body">
           <span class="small gold-ink" style="font-weight: 600">นัดสำเร็จ 🎉</span>
           <b style="font-size: 17px; overflow-wrap: anywhere">{{ result.placeTitle || 'ยังไม่ได้เลือกสถานที่' }}</b>
-          <span class="small muted">ไป {{ meetPeople.length }} คน<template v-if="result.placeUrl"> · <a :href="result.placeUrl" target="_blank" rel="noopener noreferrer">แผนที่</a></template></span>
+          <span class="small muted">ไป {{ meetPeople.length }} คน<template v-if="isHttps(result.placeUrl)"> · <a :href="result.placeUrl" target="_blank" rel="noopener noreferrer">แผนที่</a></template></span>
           <span v-if="gcalUrl" class="row small cal-links" style="gap: 10px">ใส่ปฏิทิน:
             <a :href="gcalUrl" target="_blank" rel="noopener noreferrer">Google</a>
             <button type="button" class="linklike" @click="downloadIcs">Apple และอื่นๆ (.ics)</button>

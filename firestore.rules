@@ -32,12 +32,25 @@ service cloud.firestore {
     function memberRef(roomId) { return docPath('rooms/' + roomId + '/members/' + uid()); }
     function member(roomId) { return get(memberRef(roomId)).data; }
     function inviteClaimedBy(roomId, c) { return get(docPath('rooms/' + roomId + '/invites/' + c)).data.claimedBy; }
+    // Codes never sit in docs the whole gang reads: a person's link or gang code lives in members/{uid}/private/key
+    // (self and hosts only), the gang code in rooms/{roomId}/secret/code (gang members only).
+    function keyPath(roomId, m) { return docPath('rooms/' + roomId + '/members/' + m + '/private/key'); }
+    function codePath(roomId) { return docPath('rooms/' + roomId + '/secret/code'); }
+    function liveCode(c, roomId) {
+      return code6(c) && getAfter(docPath('joinCodes/' + c)).data.roomId == roomId
+        && getAfter(docPath('joinCodes/' + c)).data.get('retired', false) == false;
+    }
 
     // A guest stays a member only while their invite is claimed by this browser (re-claim on a new device revokes the old one).
+    // Older guest docs still carry inviteCode until a host moves it to private/key.
+    function holdsLink(roomId, m) {
+      return (m.get('inviteCode', null) is string && inviteClaimedBy(roomId, m.inviteCode) == uid())
+        || (!(m.get('inviteCode', null) is string) && inviteClaimedBy(roomId, get(keyPath(roomId, uid())).data.code) == uid());
+    }
     function isMember(roomId) {
       return signedIn() && exists(docPath('rooms/' + roomId)) && exists(memberRef(roomId))
         && member(roomId).status == 'active'
-        && (member(roomId).kind == 'member' || inviteClaimedBy(roomId, member(roomId).inviteCode) == uid());
+        && (member(roomId).kind == 'member' || holdsLink(roomId, member(roomId)));
     }
     // A meetup-only guest (members.meetId set) sees and edits that one meetup only.
     function scopeOk(roomId, meetId) {
@@ -78,17 +91,21 @@ service cloud.firestore {
       }
       allow read: if signedIn() && id == uid();
       allow create: if isGoogle() && id == uid()
-        && validUser(request.resource.data) && request.resource.data.roomCount == 0;
+        && validUser(request.resource.data) && request.resource.data.roomCount == 0
+        && request.resource.data.createdAt == request.time && !('freed' in request.resource.data);
       // roomCount goes up by one only together with creating a room (max 5), and back down by one only in the batch
       // that deletes a gang this user owns: `freed` names it, and it leaves `rooms` (the quota comes back).
       function freesRoom(n, o) {
         return n.get('freed', null) is string && n.freed in o.rooms && !(n.freed in n.rooms)
           && !existsAfter(docPath('rooms/' + n.freed)) && get(docPath('rooms/' + n.freed)).data.ownerUid == uid();
       }
+      function sameFreed(n, o) { return n.get('freed', null) == o.get('freed', null); }
       allow update: if isGoogle() && id == uid()
         && validUser(request.resource.data)
-        && (request.resource.data.roomCount == resource.data.roomCount
-            || (request.resource.data.roomCount == resource.data.roomCount + 1 && request.resource.data.roomCount <= 5)
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && ((request.resource.data.roomCount == resource.data.roomCount && sameFreed(request.resource.data, resource.data))
+            || (request.resource.data.roomCount == resource.data.roomCount + 1 && request.resource.data.roomCount <= 5
+                && sameFreed(request.resource.data, resource.data))
             || (request.resource.data.roomCount == resource.data.roomCount - 1 && request.resource.data.roomCount >= 0
                 && freesRoom(request.resource.data, resource.data)));
     }
@@ -103,10 +120,13 @@ service cloud.firestore {
         && str(request.resource.data.get('name', ''), 0, 40)
         && (isHost(request.resource.data.roomId)
             || (getAfter(docPath('rooms/' + request.resource.data.roomId)).data.ownerUid == uid()
-                && getAfter(docPath('rooms/' + request.resource.data.roomId)).data.joinCode == c));
+                && (getAfter(docPath('rooms/' + request.resource.data.roomId)).data.get('joinCode', null) == c
+                    || getAfter(codePath(request.resource.data.roomId)).data.joinCode == c)));
+      // A replaced code is kept as `retired`: it no longer lets anyone join, but personal links sent with it still find the gang.
       allow update: if isHost(resource.data.roomId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
-        && str(request.resource.data.name, 1, 40);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'retired'])
+        && str(request.resource.data.name, 1, 40)
+        && request.resource.data.get('retired', false) in [resource.data.get('retired', false), true];
       allow delete: if isHost(resource.data.roomId) || isAdmin();
     }
 
@@ -119,15 +139,17 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'joinCode', 'createdAt'])
         && request.resource.data.ownerUid == uid()
         && str(request.resource.data.name, 1, 40)
-        && code6(request.resource.data.joinCode)
         && request.resource.data.createdAt == request.time
         && getAfter(docPath('users/' + uid())).data.roomCount == get(docPath('users/' + uid())).data.roomCount + 1
-        && getAfter(docPath('joinCodes/' + request.resource.data.joinCode)).data.roomId == roomId;
+        && (liveCode(request.resource.data.get('joinCode', ''), roomId)
+            || (!('joinCode' in request.resource.data) && liveCode(getAfter(codePath(roomId)).data.joinCode, roomId)));
+      // Rename; older gangs: a new code, or moving the code out of this doc into secret/code (it must be there after).
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'joinCode'])
         && isHost(roomId)
         && str(request.resource.data.name, 1, 40)
-        && code6(request.resource.data.joinCode)
-        && getAfter(docPath('joinCodes/' + request.resource.data.joinCode)).data.roomId == roomId;
+        && (('joinCode' in request.resource.data && (request.resource.data.joinCode == resource.data.get('joinCode', null)
+              || liveCode(request.resource.data.joinCode, roomId)))
+            || (!('joinCode' in request.resource.data) && existsAfter(codePath(roomId))));
       // Hand the gang over: the owner names a Google member; in the same batch the new owner's doc becomes 'owner'
       // and the old owner's becomes 'cohost'.
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid'])
@@ -138,11 +160,23 @@ service cloud.firestore {
       // The owner deletes the gang last, after its meetups, invites and members (docs/data-model.md: ลบแก๊ง).
       allow delete: if isOwner(roomId) || isAdmin();
 
+      // ----- the gang code: gang members only (not meetup-only guests) -----
+      match /secret/{k} {
+        allow read: if inGang(roomId) || isAdmin();
+        allow create, update: if k == 'code'
+          && request.resource.data.keys().hasOnly(['joinCode'])
+          && liveCode(request.resource.data.joinCode, roomId)
+          && (isHost(roomId) || getAfter(docPath('rooms/' + roomId)).data.ownerUid == uid());
+        allow delete: if isHost(roomId);
+      }
+
       // ----- members -----
       match /members/{mid} {
         allow read: if isMember(roomId) || isAdmin();
 
-        // Google member joins by naming the room code (or is the owner creating the room).
+        // Google member joins by naming a live room code (or is the owner creating the room). The code goes in
+        // private/key in the same batch (older clients put it in this doc as joinCode).
+        function joinedWith(d) { return 'joinCode' in d ? d.joinCode : getAfter(keyPath(roomId, uid())).data.code; }
         allow create: if isGoogle() && mid == uid()
           && request.resource.data.keys().hasOnly(['name', 'color', 'kind', 'role', 'status', 'pid', 'joinCode', 'joinedAt'])
           && request.resource.data.kind == 'member'
@@ -150,22 +184,31 @@ service cloud.firestore {
           && request.resource.data.pid == uid()
           && str(request.resource.data.name, 1, 30) && personColor(request.resource.data.color)
           && request.resource.data.joinedAt == request.time
-          && getAfter(docPath('joinCodes/' + request.resource.data.joinCode)).data.roomId == roomId
+          && liveCode(joinedWith(request.resource.data), roomId)
           && (request.resource.data.role == 'participant'
               || (request.resource.data.role == 'owner' && getAfter(docPath('rooms/' + roomId)).data.ownerUid == uid()));
 
-        // Guest claims an invite in the same batch that sets invites/{code}.claimedBy = uid.
+        // Guest claims an invite in the same batch that sets invites/{code}.claimedBy = uid and private/key = code.
+        function claimed(d) { return 'inviteCode' in d ? d.inviteCode : getAfter(keyPath(roomId, uid())).data.code; }
+        function inviteData(c) { return get(docPath('rooms/' + roomId + '/invites/' + c)).data; }
         allow create: if signedIn() && mid == uid()
           && request.resource.data.keys().hasOnly(['name', 'color', 'kind', 'role', 'status', 'pid', 'inviteCode', 'joinedAt', 'meetId'])
           && request.resource.data.kind == 'guest'
           && request.resource.data.role == 'participant'
           && request.resource.data.status == 'active'
           && request.resource.data.joinedAt == request.time
-          && getAfter(docPath('rooms/' + roomId + '/invites/' + request.resource.data.inviteCode)).data.claimedBy == uid()
-          && request.resource.data.pid == get(docPath('rooms/' + roomId + '/invites/' + request.resource.data.inviteCode)).data.pid
-          && request.resource.data.name == get(docPath('rooms/' + roomId + '/invites/' + request.resource.data.inviteCode)).data.name
-          && request.resource.data.color == get(docPath('rooms/' + roomId + '/invites/' + request.resource.data.inviteCode)).data.color
-          && request.resource.data.get('meetId', null) == get(docPath('rooms/' + roomId + '/invites/' + request.resource.data.inviteCode)).data.get('meetId', null);
+          && code8(claimed(request.resource.data))
+          && getAfter(docPath('rooms/' + roomId + '/invites/' + claimed(request.resource.data))).data.claimedBy == uid()
+          && request.resource.data.pid == inviteData(claimed(request.resource.data)).pid
+          && request.resource.data.name == inviteData(claimed(request.resource.data)).name
+          && request.resource.data.color == inviteData(claimed(request.resource.data)).color
+          && request.resource.data.get('meetId', null) == inviteData(claimed(request.resource.data)).get('meetId', null);
+
+        // Moving an older doc's code out to private/key (self or a host): only the code fields go, and the key must be there.
+        allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inviteCode', 'joinCode'])
+          && !request.resource.data.keys().hasAny(['inviteCode', 'joinCode'])
+          && existsAfter(keyPath(roomId, mid))
+          && (mid == uid() || isHost(roomId));
 
         // Self: members change their own name and color. Someone who came in through a personal link and then
         // signed in with Google (same uid) becomes a member: kind guest → member, optionally with their profile name.
@@ -177,11 +220,13 @@ service cloud.firestore {
 
         // Hosts: block/unblock and make someone a guest of one meetup; the owner also promotes/demotes co-hosts.
         // The owner's own doc is untouchable. A meetup-only guest is always a participant.
+        // A co-host manages participants; only the owner blocks or changes another co-host.
         allow update: if resource.data.role != 'owner'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'role', 'meetId'])
           && request.resource.data.status in ['active', 'blocked']
           && request.resource.data.role in ['participant', 'cohost']
           && isHost(roomId)
+          && (resource.data.role == 'participant' || isOwner(roomId))
           && (request.resource.data.role == resource.data.role || isOwner(roomId))
           && meetScope(request.resource.data)
           && (request.resource.data.get('meetId', null) == null || request.resource.data.role == 'participant');
@@ -198,11 +243,26 @@ service cloud.firestore {
           && request.resource.data.role == 'cohost'
           && !handsOverTo(mid) && isOwner(roomId);
 
-        // Leave (self) or remove (host). Blocked members are kept so they cannot rejoin.
-        // The owner's own doc goes only together with the gang itself.
-        allow delete: if resource.data.role != 'owner' && (mid == uid() || isHost(roomId));
+        // Leave (self, while active) or remove (host; only the owner removes a co-host). Blocked members are kept so they
+        // cannot rejoin. The owner's own doc goes only together with the gang itself.
+        allow delete: if resource.data.role != 'owner'
+          && ((mid == uid() && resource.data.status == 'active')
+              || (isHost(roomId) && (resource.data.role == 'participant' || isOwner(roomId))));
         allow delete: if mid == uid() && !existsAfter(docPath('rooms/' + roomId)) && isOwner(roomId);
         allow delete: if resource.data.role != 'owner' && leavesWithMeetup(roomId, resource.data);
+
+        // The code this person came in with: themselves and the gang's hosts only.
+        match /private/{k} {
+          allow read: if mid == uid() || isHost(roomId);
+          allow create, update: if k == 'key' && request.resource.data.keys().hasOnly(['code'])
+            && ((mid == uid() && (liveCode(request.resource.data.code, roomId)
+                  || (code8(request.resource.data.code)
+                      && getAfter(docPath('rooms/' + roomId + '/invites/' + request.resource.data.code)).data.claimedBy == uid())))
+                || (isHost(roomId) && request.resource.data.code in [
+                      get(docPath('rooms/' + roomId + '/members/' + mid)).data.get('inviteCode', null),
+                      get(docPath('rooms/' + roomId + '/members/' + mid)).data.get('joinCode', null)]));
+          allow delete: if mid == uid() || isHost(roomId);
+        }
       }
 
       // ----- guest invites: the document id is the guest's personal code -----
@@ -229,10 +289,14 @@ service cloud.firestore {
           && request.resource.data.claimedBy == null
           && request.resource.data.createdBy == uid()
           && request.resource.data.createdAt == request.time;
-        // Holding the code is the proof: claim it for this browser.
+        // Holding the code is the proof: claim it for this browser. Not once its holder signed in with Google
+        // (their access comes from the account now; the old link must not make a second copy of them).
         allow update: if signedIn()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy'])
-          && request.resource.data.claimedBy == uid();
+          && request.resource.data.claimedBy == uid()
+          && (resource.data.claimedBy == null || resource.data.claimedBy == uid()
+              || !exists(docPath('rooms/' + roomId + '/members/' + resource.data.claimedBy))
+              || get(docPath('rooms/' + roomId + '/members/' + resource.data.claimedBy)).data.kind == 'guest');
         allow update: if isHost(roomId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['meetId'])
           && meetScope(request.resource.data);
@@ -258,7 +322,8 @@ service cloud.firestore {
         function goingAway() { return !existsAfter(docPath('rooms/' + roomId + '/meetups/' + meetId)); }
         function validResult(r) {
           return r == null || (r is map && r.keys().hasOnly(['date', 'time', 'placeId', 'placeTitle', 'placeUrl'])
-            && str(r.get('date', ''), 0, 10) && str(r.get('placeId', ''), 0, 60)
+            && (r.get('date', '') == '' || dateKey(r.date)) && str(r.get('placeId', ''), 0, 60)
+            && (r.get('placeUrl', '') == '' || (r.placeUrl is string && r.placeUrl.matches('^https://[^\\s"<>]+$')))
             && (r.get('time', '') == '' || (r.time is string && r.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')))
             && str(r.get('placeTitle', ''), 0, 80) && str(r.get('placeUrl', ''), 0, 500));
         }
@@ -267,10 +332,13 @@ service cloud.firestore {
           return r == null || (r is map && r.keys().hasOnly(['from', 'to']) && r.keys().hasAll(['from', 'to'])
             && dateKey(r.from) && dateKey(r.to) && r.from <= r.to);
         }
+        // A counter goes up only together with its draw doc (id "<kind>-<n>"), so the numbers have no gaps.
+        function drawDoc(kind, n) { return docPath('rooms/' + roomId + '/meetups/' + meetId + '/draws/' + kind + '-' + string(n)); }
         function drawBump(next, prev) {
           return next == prev
-            || (next.date == prev.date + 1 && next.place == prev.place && next.date <= 3)
-            || (next.place == prev.place + 1 && next.date == prev.date && next.place <= 3);
+            || (next.keys().hasOnly(['date', 'place'])
+                && ((next.date == prev.date + 1 && next.place == prev.place && next.date <= 3 && existsAfter(drawDoc('date', next.date)))
+                    || (next.place == prev.place + 1 && next.date == prev.date && next.place <= 3 && existsAfter(drawDoc('place', next.place)))));
         }
 
         allow read: if canSee() || isAdmin();
@@ -338,6 +406,8 @@ service cloud.firestore {
             && request.resource.data.kind in ['date', 'place']
             && request.resource.data.candidates is list
             && request.resource.data.candidates.size() >= 2 && request.resource.data.candidates.size() <= 60
+            && request.resource.data.candidates.toSet().size() == request.resource.data.candidates.size()
+            && drawId == request.resource.data.kind + '-' + string(request.resource.data.n)
             && request.resource.data.result in request.resource.data.candidates
             && request.resource.data.pid == member(roomId).pid
             && request.resource.data.at == request.time

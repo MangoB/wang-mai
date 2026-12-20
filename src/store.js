@@ -2,7 +2,7 @@
 import { reactive, ref, computed, watch } from 'vue';
 import {
   doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, writeBatch,
-  serverTimestamp, increment, arrayUnion, arrayRemove, query, orderBy, where,
+  serverTimestamp, increment, arrayUnion, arrayRemove, deleteField, query, orderBy, where,
 } from 'firebase/firestore';
 import {
   onAuthStateChanged, signInAnonymously, signInWithPopup, signInWithCredential, linkWithPopup, GoogleAuthProvider, signOut as fbSignOut,
@@ -222,10 +222,13 @@ export async function createRoom(name) {
     const code = newRoomCode();
     const b = writeBatch(db);
     b.update(doc(db, 'users', uid), { roomCount: increment(1), rooms: arrayUnion(roomRef.id) });
-    b.set(roomRef, { name, ownerUid: uid, joinCode: code, createdAt: serverTimestamp() });
+    // Codes stay out of docs the whole gang reads (docs/security.md).
+    b.set(roomRef, { name, ownerUid: uid, createdAt: serverTimestamp() });
     b.set(doc(db, 'joinCodes', code), { roomId: roomRef.id, name });
+    b.set(doc(db, 'rooms', roomRef.id, 'secret', 'code'), { joinCode: code });
+    b.set(keyRef(roomRef.id, uid), { code });
     b.set(doc(db, 'rooms', roomRef.id, 'members', uid), {
-      name: p.name, color: p.color, kind: 'member', role: 'owner', status: 'active', pid: uid, joinCode: code, joinedAt: serverTimestamp(),
+      name: p.name, color: p.color, kind: 'member', role: 'owner', status: 'active', pid: uid, joinedAt: serverTimestamp(),
     });
     try {
       await b.commit();
@@ -238,16 +241,21 @@ export async function createRoom(name) {
   return null;
 }
 
-async function roomIdForCode(code) {
+/** members/{uid}/private/key: the code this person came in with (self and hosts only). */
+const keyRef = (roomId, uid) => doc(db, 'rooms', roomId, 'members', uid, 'private', 'key');
+
+/** A gang code's room. A replaced (retired) code still finds its gang for personal links, but nobody joins with it. */
+async function roomIdForCode(code, { joining = false } = {}) {
   const s = await getDoc(doc(db, 'joinCodes', code));
-  return s.exists() ? s.data().roomId : null;
+  if (!s.exists() || (joining && s.data().retired)) return null;
+  return s.data().roomId;
 }
 
 /** What a gang link points to: { roomId, name } or null. Needs any sign-in. */
 export async function peekGangLink(code) {
   await ensureSignedIn();
   const s = await getDoc(doc(db, 'joinCodes', code));
-  return s.exists() ? { roomId: s.data().roomId, name: s.data().name || '' } : null;
+  return s.exists() && !s.data().retired ? { roomId: s.data().roomId, name: s.data().name || '' } : null;
 }
 
 /** Am I already in this gang? */
@@ -262,7 +270,7 @@ export async function isInGang(roomId) {
 /** Google member joins with a room code. Returns roomId or throws with a readable message. */
 export async function joinWithRoomCode(code) {
   if (!isRoomCode(code)) throw new Error('รหัสแก๊งต้องมี 6 ตัว');
-  const roomId = await roomIdForCode(code);
+  const roomId = await roomIdForCode(code, { joining: true });
   if (!roomId) throw new Error('ไม่พบแก๊งนี้ ลองตรวจรหัสอีกครั้ง');
   const uid = session.user.uid;
   const mine = doc(db, 'rooms', roomId, 'members', uid);
@@ -270,9 +278,10 @@ export async function joinWithRoomCode(code) {
   try { already = (await getDoc(mine)).exists(); } catch { already = false; }
   if (!already) {
     const p = session.profile;
-    await setDoc(mine, {
-      name: p.name, color: p.color, kind: 'member', role: 'participant', status: 'active', pid: uid, joinCode: code, joinedAt: serverTimestamp(),
-    });
+    const b = writeBatch(db);
+    b.set(keyRef(roomId, uid), { code });
+    b.set(mine, { name: p.name, color: p.color, kind: 'member', role: 'participant', status: 'active', pid: uid, joinedAt: serverTimestamp() });
+    await b.commit();
     // The profile colour is only a default: if someone here already has it, take a free one for this room.
     try {
       const others = (await getDocs(collection(db, 'rooms', roomId, 'members'))).docs
@@ -285,12 +294,15 @@ export async function joinWithRoomCode(code) {
   return roomId;
 }
 
+/** A personal link names its gang by id (older links: by gang code). */
+const ROOM_ID = /^[A-Za-z0-9]{12,40}$/;
+
 /** Guest (or anyone holding a personal code) claims their invite. Returns roomId. */
 export async function joinWithGuestCode(roomCode, guestCode) {
-  if (!isRoomCode(roomCode)) throw new Error('รหัสแก๊งต้องมี 6 ตัว');
+  if (!isRoomCode(roomCode) && !ROOM_ID.test(roomCode)) throw new Error('รหัสแก๊งต้องมี 6 ตัว');
   if (!isGuestCode(guestCode)) throw new Error('รหัสส่วนตัวต้องมี 8 ตัว');
   const user = await ensureSignedIn();
-  const roomId = await roomIdForCode(roomCode);
+  const roomId = isRoomCode(roomCode) ? await roomIdForCode(roomCode) : roomCode;
   if (!roomId) throw new Error('ไม่พบแก๊งนี้ ลองตรวจรหัสอีกครั้ง');
   const invSnap = await getDoc(doc(db, 'rooms', roomId, 'invites', guestCode));
   if (!invSnap.exists()) throw new Error('ลิงก์ส่วนตัวนี้ใช้ไม่ได้แล้ว ขอลิงก์ใหม่จากคนที่ชวน');
@@ -299,15 +311,21 @@ export async function joinWithGuestCode(roomCode, guestCode) {
   const mine = doc(db, 'rooms', roomId, 'members', user.uid);
   const first = writeBatch(db);
   first.update(inviteRef, { claimedBy: user.uid });
+  first.set(keyRef(roomId, user.uid), { code: guestCode });
   first.set(mine, {
-    name: inv.name, color: inv.color, kind: 'guest', role: 'participant', status: 'active', pid: inv.pid, inviteCode: guestCode, joinedAt: serverTimestamp(),
+    name: inv.name, color: inv.color, kind: 'guest', role: 'participant', status: 'active', pid: inv.pid, joinedAt: serverTimestamp(),
     ...(inv.meetId ? { meetId: inv.meetId } : {}),
   });
   try {
     await first.commit();
   } catch {
-    // This browser joined before (its member doc exists): taking the code back is enough.
-    await updateDoc(inviteRef, { claimedBy: user.uid });
+    // This browser joined before (its member doc exists): take the code back and keep the key in step (a reissued link).
+    const again = writeBatch(db);
+    again.update(inviteRef, { claimedBy: user.uid });
+    again.set(keyRef(roomId, user.uid), { code: guestCode });
+    await again.commit();
+    // An older member doc still holding the code: move it out.
+    try { await updateDoc(mine, { inviteCode: deleteField() }); } catch { /* already moved */ }
   }
   rememberRoom(roomId, '', inv.name, { rc: roomCode, gc: guestCode });
   // Signed in with Google: keep this gang (or meetup) in the account's history too.
@@ -319,7 +337,7 @@ export async function joinWithGuestCode(roomCode, guestCode) {
 
 // ------------------------------------------------------------------ current room (live)
 export const room = reactive({
-  id: '', data: null, members: [], meetups: [], invites: [], error: '', loaded: false,
+  id: '', data: null, members: [], meetups: [], invites: [], code: '', error: '', loaded: false,
 });
 const unsubs = [];
 let meetupsUnsub = null;
@@ -348,7 +366,47 @@ export function openRoom(roomId) {
   unsubs.push(onSnapshot(collection(db, 'rooms', roomId, 'members'), (s) => {
     room.members = s.docs.map((d) => ({ uid: d.id, ...d.data() }));
     watchMeetups(fail);
+    watchCode();
   }, fail));
+}
+
+/** The gang code: gang members only (meetup-only guests never see it). Older gangs keep it on the room doc. */
+let codeUnsub = null;
+function watchCode() {
+  const me = myMember.value;
+  if (codeUnsub || !me || me.meetId || me.status !== 'active') return;
+  codeUnsub = onSnapshot(doc(db, 'rooms', room.id, 'secret', 'code'), (s) => { room.code = s.exists() ? s.data().joinCode : ''; }, () => {});
+  unsubs.push(() => { if (codeUnsub) codeUnsub(); codeUnsub = null; });
+}
+export const gangCode = computed(() => room.code || (room.data && room.data.joinCode) || '');
+
+/**
+ * Older gangs kept codes in docs every member reads: the gang code on the room, and each person's code on their
+ * member doc. A host moves them out once (rules allow only this move). Safe to run again; nothing to do = no writes.
+ */
+let hiding = false;
+export async function hideGangCodes() {
+  if (hiding || !isHost.value || !room.data) return;
+  hiding = true;
+  try { await moveCodes(); } finally { hiding = false; }
+}
+async function moveCodes() {
+  if (room.data.joinCode) {
+    const b = writeBatch(db);
+    b.set(doc(db, 'rooms', room.id, 'secret', 'code'), { joinCode: room.data.joinCode });
+    b.update(doc(db, 'rooms', room.id), { joinCode: deleteField() });
+    await b.commit();
+  }
+  // A few people per batch: each write runs the membership rules (1,000 evaluated expressions per request).
+  const todo = room.members.filter((m) => m.inviteCode || m.joinCode);
+  for (let i = 0; i < todo.length; i += 5) {
+    const b = writeBatch(db);
+    for (const m of todo.slice(i, i + 5)) {
+      b.set(keyRef(room.id, m.uid), { code: m.inviteCode || m.joinCode });
+      b.update(doc(db, 'rooms', room.id, 'members', m.uid), { inviteCode: deleteField(), joinCode: deleteField() });
+    }
+    await b.commit();
+  }
 }
 
 /** Everyone in the gang sees all meetups; a meetup-only guest sees just theirs (rules enforce the same). */
@@ -388,6 +446,9 @@ export const isHost = computed(() => !!myMember.value && ['owner', 'cohost'].inc
 export const isOwner = computed(() => !!myMember.value && myMember.value.role === 'owner');
 /** In the gang itself (not only a guest of one meetup). */
 export const inGang = computed(() => !!myMember.value && myMember.value.status === 'active' && !myMember.value.meetId);
+// A host opening an older gang moves its codes out of shared docs once.
+watch(() => !!(room.id && room.data && isHost.value
+  && (room.data.joinCode || room.members.some((m) => m.inviteCode || m.joinCode))), (due) => { if (due) hideGangCodes().catch(() => {}); });
 export const ROLE_LABEL = { owner: 'ผู้สร้างแก๊ง', cohost: 'ผู้ดูแลแก๊ง', participant: 'สมาชิกแก๊ง' };
 
 /** One entry per person (pid): someone who opened their personal link on several devices has one member doc per device. */
@@ -408,22 +469,25 @@ export const people = computed(() => onePerPerson(room.members));
 export async function renameRoom(name) {
   const b = writeBatch(db);
   b.update(doc(db, 'rooms', room.id), { name });
-  b.update(doc(db, 'joinCodes', room.data.joinCode), { name });
+  b.update(doc(db, 'joinCodes', gangCode.value), { name });
   await b.commit();
 }
 
 export const gangLink = (code) => location.origin + location.pathname + '#g-' + code;
-export const guestLink = (code) => location.origin + location.pathname + '#j-' + room.data.joinCode + '-' + code;
+// By gang id, not gang code: a guest invited to one meetup must not learn the code that lets anyone join the gang.
+export const guestLink = (code) => location.origin + location.pathname + '#j-' + room.id + '-' + code;
 export const meetupLink = (meetId) => location.origin + location.pathname + '#m-' + room.id + '-' + meetId;
 
 export async function rotateRoomCode() {
-  const old = room.data.joinCode;
+  await hideGangCodes();
+  const old = gangCode.value;
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = newRoomCode();
     const b = writeBatch(db);
     b.set(doc(db, 'joinCodes', code), { roomId: room.id, name: room.data.name });
-    b.update(doc(db, 'rooms', room.id), { joinCode: code });
-    b.delete(doc(db, 'joinCodes', old));
+    b.set(doc(db, 'rooms', room.id, 'secret', 'code'), { joinCode: code });
+    // Kept, retired: nobody joins with it, but personal links sent with it still find the gang.
+    if (old) b.update(doc(db, 'joinCodes', old), { retired: true });
     try { await b.commit(); return code; } catch (e) { if (attempt === 2) throw e; }
   }
   return null;
@@ -443,11 +507,14 @@ export async function createInvite(name, color, meetId = null) {
   return null;
 }
 
+/** A guest's current personal link (hosts watch invites; older member docs still carry it). */
+export const linkOf = (m) => (room.invites.find((i) => i.claimedBy === m.uid) || {}).code || m.inviteCode || '';
+
 /** Lost link: a new personal link for the same person (same pid, so their days and votes stay). The old link stops working. */
 export async function reissueInvite(m) {
   // Reissued before and not used yet? Replace that one.
-  const pending = room.invites.find((i) => i.pid === m.pid && !i.claimedBy && i.code !== m.inviteCode);
-  const oldCode = pending ? pending.code : m.inviteCode;
+  const pending = room.invites.find((i) => i.pid === m.pid && !i.claimedBy && i.code !== linkOf(m));
+  const oldCode = pending ? pending.code : linkOf(m);
   const old = (await getDoc(doc(db, 'rooms', room.id, 'invites', oldCode))).data();
   if (!old) throw new Error('ไม่พบลิงก์เดิมของ ' + m.name);
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -485,7 +552,7 @@ export async function setMyColor(color) {
 export async function setScope(m, meetId) {
   const b = writeBatch(db);
   for (const x of room.members.filter((y) => y.pid === m.pid)) b.update(doc(db, 'rooms', room.id, 'members', x.uid), { meetId: meetId || null });
-  if (m.kind === 'guest' && m.inviteCode) b.update(doc(db, 'rooms', room.id, 'invites', m.inviteCode), { meetId: meetId || null });
+  if (m.kind === 'guest' && linkOf(m)) b.update(doc(db, 'rooms', room.id, 'invites', linkOf(m)), { meetId: meetId || null });
   await b.commit();
 }
 
@@ -501,7 +568,7 @@ export async function setRole(m, role) {
 /** Their personal link, plus any reissued one not used yet (same pid), so it can't let them back in. */
 function dropLinksOf(b, m) {
   if (m.kind !== 'guest') return;
-  const codes = new Set([m.inviteCode, ...room.invites.filter((i) => i.pid === m.pid && !i.claimedBy).map((i) => i.code)]);
+  const codes = new Set([linkOf(m), ...room.invites.filter((i) => i.pid === m.pid && !i.claimedBy).map((i) => i.code)]);
   codes.forEach((c) => c && b.delete(doc(db, 'rooms', room.id, 'invites', c)));
 }
 
@@ -579,18 +646,21 @@ export async function deleteMeetup() {
  *  onStep(done, total) reports meetups. */
 export async function deleteRoom(onStep = () => {}) {
   const id = room.id;
-  const code = room.data.joinCode;
+  const code = gangCode.value;
   const [inv, mem] = await Promise.all([getDocs(collection(db, 'rooms', id, 'invites')), getDocs(collection(db, 'rooms', id, 'members'))]);
   const mine = doc(db, 'rooms', id, 'members', session.user.uid);
-  await deleteAll([...inv.docs.map((d) => d.ref), ...mem.docs.filter((d) => d.id !== mine.id).map((d) => d.ref)]);
+  await deleteAll([...inv.docs.map((d) => d.ref), ...mem.docs.map((d) => keyRef(id, d.id)),
+    ...mem.docs.filter((d) => d.id !== mine.id).map((d) => d.ref), doc(db, 'rooms', id, 'secret', 'code')]);
   const ms = await getDocs(collection(db, 'rooms', id, 'meetups'));
   let done = 0;
   onStep(done, ms.size);
   for (const m of ms.docs) { await wipeMeetup(id, m.id); onStep(++done, ms.size); }
-  const codeRef = doc(db, 'joinCodes', code);
   const b = writeBatch(db);
   b.delete(mine);
-  if ((await getDoc(codeRef)).exists()) b.delete(codeRef); // an old gang may have lost its code doc
+  if (code) {
+    const codeRef = doc(db, 'joinCodes', code);
+    if ((await getDoc(codeRef)).exists()) b.delete(codeRef); // an old gang may have lost its code doc
+  }
   b.delete(doc(db, 'rooms', id));
   // The gang no longer counts toward the 5 a person may create.
   const p = session.profile;
@@ -835,7 +905,8 @@ export async function setHidden(pid, hidden) {
 }
 
 // ----- random draw (whoever runs the meetup): evidence is append-only, max 3 per kind -----
-export async function draw(kind, candidates) {
+export async function draw(kind, choices) {
+  const candidates = [...new Set(choices)];
   const used = meetup.data.drawCount[kind] || 0;
   if (used >= 3) throw new Error('สุ่มครบ 3 ครั้งแล้ว');
   if (candidates.length < 2) throw new Error('เลือกอย่างน้อย 2 ตัวเลือก');
@@ -846,7 +917,8 @@ export async function draw(kind, candidates) {
   const base = ['rooms', room.id, 'meetups', meetup.id];
   const b = writeBatch(db);
   b.update(doc(db, ...base), { ['drawCount.' + kind]: n });
-  b.set(doc(collection(db, ...base, 'draws')), { kind, candidates, result, n, pid: myMember.value.pid, at: serverTimestamp() });
+  // Rules: id "<kind>-<n>", distinct candidates, and the counter moves only with its draw.
+  b.set(doc(db, ...base, 'draws', kind + '-' + n), { kind, candidates, result, n, pid: myMember.value.pid, at: serverTimestamp() });
   await b.commit();
   return result;
 }

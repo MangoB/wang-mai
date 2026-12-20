@@ -5,7 +5,7 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, arrayRemove,
+  doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, arrayRemove, deleteField,
   query, orderBy, where,
 } from 'firebase/firestore';
 
@@ -327,14 +327,15 @@ test('draws: whoever runs the meetup, append-only, max 3 per kind', async () => 
     return b.commit();
   };
 
-  await assertFails(draw(google('nat'), 1, 'd0', 'nat'));
+  await assertFails(draw(google('nat'), 1, 'date-1', 'nat'));
   const host = google('owner');
-  await assertSucceeds(draw(host, 1, 'd1', 'owner'));
-  await assertSucceeds(draw(host, 2, 'd2', 'owner'));
-  await assertSucceeds(draw(host, 3, 'd3', 'owner'));
-  await assertFails(draw(host, 4, 'd4', 'owner'));
-  await assertFails(updateDoc(doc(host, 'rooms', ROOM, 'meetups', 'm1', 'draws', 'd1'), { result: '2026-11-14' }));
-  await assertFails(deleteDoc(doc(host, 'rooms', ROOM, 'meetups', 'm1', 'draws', 'd1')));
+  await assertFails(draw(host, 1, 'whatever', 'owner')); // the id is "<kind>-<n>"
+  await assertSucceeds(draw(host, 1, 'date-1', 'owner'));
+  await assertSucceeds(draw(host, 2, 'date-2', 'owner'));
+  await assertSucceeds(draw(host, 3, 'date-3', 'owner'));
+  await assertFails(draw(host, 4, 'date-4', 'owner'));
+  await assertFails(updateDoc(doc(host, 'rooms', ROOM, 'meetups', 'm1', 'draws', 'date-1'), { result: '2026-11-14' }));
+  await assertFails(deleteDoc(doc(host, 'rooms', ROOM, 'meetups', 'm1', 'draws', 'date-1')));
 });
 
 test('a draw result must be one of the candidates', async () => {
@@ -343,7 +344,7 @@ test('a draw result must be one of the candidates', async () => {
   const db = google('owner');
   const b = writeBatch(db);
   b.update(doc(db, 'rooms', ROOM, 'meetups', 'm1'), { 'drawCount.date': 1 });
-  b.set(doc(db, 'rooms', ROOM, 'meetups', 'm1', 'draws', 'd1'), {
+  b.set(doc(db, 'rooms', ROOM, 'meetups', 'm1', 'draws', 'date-1'), {
     kind: 'date', candidates: ['2026-11-14', '2026-11-21'], result: '2026-12-31', n: 1, pid: 'owner', at: serverTimestamp(),
   });
   await assertFails(b.commit());
@@ -459,7 +460,7 @@ test('meetup helpers: named by the creator, run the meetup, but never delete it 
   const pim = google('pim');
   const b = writeBatch(pim);
   b.update(at(pim), { 'drawCount.date': 1 });
-  b.set(doc(pim, 'rooms', ROOM, 'meetups', 'mine', 'draws', 'd1'), {
+  b.set(doc(pim, 'rooms', ROOM, 'meetups', 'mine', 'draws', 'date-1'), {
     kind: 'date', candidates: ['2026-12-30', '2026-12-31'], result: '2026-12-31', n: 1, pid: 'pim', at: serverTimestamp(),
   });
   await assertSucceeds(b.commit());
@@ -485,15 +486,15 @@ test('deleting a meetup takes its entries, places and draw evidence along, in th
   const nat = google('nat');
   const d = writeBatch(nat);
   d.update(doc(nat, ...base), { 'drawCount.date': 1 });
-  d.set(doc(nat, ...base, 'draws', 'd1'), { kind: 'date', candidates: ['2026-12-30', '2026-12-31'], result: '2026-12-31', n: 1, pid: 'nat', at: serverTimestamp() });
+  d.set(doc(nat, ...base, 'draws', 'date-1'), { kind: 'date', candidates: ['2026-12-30', '2026-12-31'], result: '2026-12-31', n: 1, pid: 'nat', at: serverTimestamp() });
   await d.commit();
 
   const db = google('nat');
-  await assertFails(deleteDoc(doc(db, ...base, 'draws', 'd1')));
+  await assertFails(deleteDoc(doc(db, ...base, 'draws', 'date-1')));
   await assertFails(deleteDoc(doc(db, ...base, 'avail', 'pim')));
   const pim = google('pim');
   const pimTries = writeBatch(pim);
-  pimTries.delete(doc(pim, ...base, 'draws', 'd1'));
+  pimTries.delete(doc(pim, ...base, 'draws', 'date-1'));
   pimTries.delete(doc(pim, ...base));
   await assertFails(pimTries.commit());
 
@@ -502,7 +503,7 @@ test('deleting a meetup takes its entries, places and draw evidence along, in th
     'draws/d2', 'draws/d3', 'draws/d4', 'draws/d5', 'draws/d6'];
   await env.withSecurityRulesDisabled((ctx) => { const f = ctx.firestore(); return Promise.all(extra.map((x) => setDoc(doc(f, ...base, ...x.split('/')), { x: 1 }))); });
   const b = writeBatch(db);
-  ['avail/pim', 'places/p1', 'draws/d1', ...extra].forEach((x) => b.delete(doc(db, ...base, ...x.split('/'))));
+  ['avail/pim', 'places/p1', 'draws/date-1', ...extra].forEach((x) => b.delete(doc(db, ...base, ...x.split('/'))));
   b.delete(doc(db, ...base));
   await assertSucceeds(b.commit());
   await env.withSecurityRulesDisabled(async (ctx) => {
@@ -715,6 +716,158 @@ test('the gang quota comes back only for a gang you own and delete', async () =>
   await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), 'users', 'nat'), { rooms: arrayUnion(ROOM) }));
   await assertFails(updateDoc(doc(nat, 'users', 'nat'), { roomCount: increment(-1), rooms: arrayRemove(ROOM), freed: ROOM }));
   await assertFails(updateDoc(doc(nat, 'users', 'nat'), { roomCount: increment(-1), rooms: arrayRemove('room2'), freed: 'room2' }));
+});
+
+// ------------------------------------------------------------------ codes stay private (security review, Dec 2026)
+
+async function createRoomNew(db, uid, { roomId = ROOM, code = CODE } = {}) {
+  await setDoc(doc(db, 'users', uid), { name: 'Owner', color: 1, roomCount: 0, rooms: [], createdAt: serverTimestamp() });
+  const b = writeBatch(db);
+  b.update(doc(db, 'users', uid), { roomCount: increment(1), rooms: arrayUnion(roomId) });
+  b.set(doc(db, 'rooms', roomId), { name: 'แก๊งใหม่', ownerUid: uid, createdAt: serverTimestamp() });
+  b.set(doc(db, 'joinCodes', code), { roomId, name: 'แก๊งใหม่' });
+  b.set(doc(db, 'rooms', roomId, 'secret', 'code'), { joinCode: code });
+  b.set(doc(db, 'rooms', roomId, 'members', uid, 'private', 'key'), { code });
+  b.set(doc(db, 'rooms', roomId, 'members', uid), { name: 'Owner', color: 1, kind: 'member', role: 'owner', status: 'active', pid: uid, joinedAt: serverTimestamp() });
+  return b.commit();
+}
+const keyDoc = (db, uid) => doc(db, 'rooms', ROOM, 'members', uid, 'private', 'key');
+
+test('new gangs keep codes out of shared docs: gang code for gang members, personal codes for self and hosts', async () => {
+  await assertSucceeds(createRoomNew(google('owner'), 'owner'));
+  // Joining needs the live code, carried in the private key of the same batch.
+  const nat = google('nat');
+  const join = (code) => {
+    const b = writeBatch(nat);
+    b.set(keyDoc(nat, 'nat'), { code });
+    b.set(doc(nat, 'rooms', ROOM, 'members', 'nat'), { name: 'Nat', color: 0, kind: 'member', role: 'participant', status: 'active', pid: 'nat', joinedAt: serverTimestamp() });
+    return b.commit();
+  };
+  await assertFails(join('ZZZZZZ'));
+  await assertSucceeds(join(CODE));
+  await createMeetup(google('owner'));
+  await createInvite(google('owner'), 'owner');
+  await updateDoc(doc(google('owner'), 'rooms', ROOM, 'invites', GUEST_CODE), { meetId: 'm1' });
+  // The guest claims with the code in private/key, not in the member doc.
+  const mos = guest('mos');
+  const c = writeBatch(mos);
+  c.update(doc(mos, 'rooms', ROOM, 'invites', GUEST_CODE), { claimedBy: 'mos' });
+  c.set(keyDoc(mos, 'mos'), { code: GUEST_CODE });
+  c.set(doc(mos, 'rooms', ROOM, 'members', 'mos'), { name: 'มอส', color: 2, kind: 'guest', role: 'participant', status: 'active', pid: MOS_PID, joinedAt: serverTimestamp(), meetId: 'm1' });
+  await assertSucceeds(c.commit());
+  await assertSucceeds(getDoc(doc(mos, 'rooms', ROOM, 'meetups', 'm1'))); // in, through the private key
+
+  await assertFails(getDoc(keyDoc(nat, 'mos')));          // another member cannot read the code
+  await assertSucceeds(getDoc(keyDoc(mos, 'mos')));       // the person can
+  await assertSucceeds(getDoc(keyDoc(google('owner'), 'mos'))); // a host can
+  await assertSucceeds(getDoc(doc(nat, 'rooms', ROOM, 'secret', 'code')));  // a gang member sees the gang code
+  await assertFails(getDoc(doc(mos, 'rooms', ROOM, 'secret', 'code')));     // a meetup-only guest does not
+  await assertFails(setDoc(keyDoc(nat, 'mos'), { code: 'AAAAAAAA' }));      // nobody rewrites someone's key
+});
+
+test('a replaced gang code is retired: personal links still find the gang, nobody joins with it', async () => {
+  await createRoomNew(google('owner'), 'owner');
+  const o = google('owner');
+  const b = writeBatch(o);
+  b.set(doc(o, 'joinCodes', 'NEWCD2'), { roomId: ROOM, name: 'แก๊งใหม่' });
+  b.set(doc(o, 'rooms', ROOM, 'secret', 'code'), { joinCode: 'NEWCD2' });
+  b.update(doc(o, 'joinCodes', CODE), { retired: true });
+  await assertSucceeds(b.commit());
+  await assertFails(updateDoc(doc(o, 'joinCodes', CODE), { retired: false }));
+  const nat = google('nat');
+  const join = (code) => {
+    const j = writeBatch(nat);
+    j.set(keyDoc(nat, 'nat'), { code });
+    j.set(doc(nat, 'rooms', ROOM, 'members', 'nat'), { name: 'Nat', color: 0, kind: 'member', role: 'participant', status: 'active', pid: 'nat', joinedAt: serverTimestamp() });
+    return j.commit();
+  };
+  await assertFails(join(CODE));
+  await assertSucceeds(join('NEWCD2'));
+  await assertFails(joinAsMember(google('pim'), 'pim', CODE)); // older clients too
+});
+
+test('a host moves an older gang\'s codes out of shared docs; nobody else can', async () => {
+  await createRoom(google('owner'), 'owner');
+  await joinAsMember(google('nat'), 'nat');
+  await createInvite(google('owner'), 'owner');
+  await claimInvite(guest('mos'), 'mos');
+  const nat = google('nat');
+  await assertFails(setDoc(doc(nat, 'rooms', ROOM, 'secret', 'code'), { joinCode: CODE }));
+  await assertFails(setDoc(keyDoc(nat, 'mos'), { code: GUEST_CODE }));
+  const o = google('owner');
+  const r = writeBatch(o);
+  r.set(doc(o, 'rooms', ROOM, 'secret', 'code'), { joinCode: CODE });
+  r.update(doc(o, 'rooms', ROOM), { joinCode: deleteField() });
+  await assertSucceeds(r.commit());
+  const m = writeBatch(o);
+  m.set(keyDoc(o, 'mos'), { code: GUEST_CODE });
+  m.update(doc(o, 'rooms', ROOM, 'members', 'mos'), { inviteCode: deleteField() });
+  m.set(keyDoc(o, 'nat'), { code: CODE });
+  m.update(doc(o, 'rooms', ROOM, 'members', 'nat'), { joinCode: deleteField() });
+  await assertSucceeds(m.commit());
+  await assertSucceeds(getDoc(doc(guest('mos'), 'rooms', ROOM))); // the guest is still in, via the key
+  await assertFails(updateDoc(doc(o, 'rooms', ROOM, 'members', 'mos'), { inviteCode: 'ZZZZZZZZ' }));
+});
+
+test('a blocked member cannot delete their own doc to come back', async () => {
+  await createRoom(google('owner'), 'owner');
+  await joinAsMember(google('nat'), 'nat');
+  await updateDoc(doc(google('owner'), 'rooms', ROOM, 'members', 'nat'), { status: 'blocked' });
+  await assertFails(deleteDoc(doc(google('nat'), 'rooms', ROOM, 'members', 'nat')));
+});
+
+test('a co-host manages participants only; the owner manages co-hosts', async () => {
+  await createRoom(google('owner'), 'owner');
+  await joinAsMember(google('nat'), 'nat');
+  await joinAsMember(google('pim'), 'pim');
+  await joinAsMember(google('ton'), 'ton');
+  const o = google('owner');
+  await updateDoc(doc(o, 'rooms', ROOM, 'members', 'nat'), { role: 'cohost' });
+  await updateDoc(doc(o, 'rooms', ROOM, 'members', 'pim'), { role: 'cohost' });
+  const nat = google('nat');
+  await assertFails(updateDoc(doc(nat, 'rooms', ROOM, 'members', 'pim'), { status: 'blocked' }));
+  await assertFails(deleteDoc(doc(nat, 'rooms', ROOM, 'members', 'pim')));
+  await assertSucceeds(updateDoc(doc(nat, 'rooms', ROOM, 'members', 'ton'), { status: 'blocked' }));
+  await assertSucceeds(updateDoc(doc(o, 'rooms', ROOM, 'members', 'pim'), { status: 'blocked', role: 'participant' }));
+});
+
+test('an old link cannot be claimed once its holder signed in with Google', async () => {
+  await createRoom(google('owner'), 'owner');
+  await createInvite(google('owner'), 'owner');
+  await claimInvite(guest('mos'), 'mos');
+  await updateDoc(doc(google('mos'), 'rooms', ROOM, 'members', 'mos'), { kind: 'member' });
+  await assertFails(updateDoc(doc(guest('thief'), 'rooms', ROOM, 'invites', GUEST_CODE), { claimedBy: 'thief' }));
+});
+
+test('a decided place link must be https; dates must be dates', async () => {
+  await createRoom(google('owner'), 'owner');
+  await createMeetup(google('owner'));
+  const at = doc(google('owner'), 'rooms', ROOM, 'meetups', 'm1');
+  const r = (x) => ({ date: '', placeId: 'p1', placeTitle: 'ร้าน', placeUrl: '', ...x });
+  await assertFails(updateDoc(at, { result: r({ placeUrl: 'javascript:alert(1)' }) }));
+  await assertFails(updateDoc(at, { result: r({ placeUrl: 'https://x.com/"><script>' }) }));
+  await assertFails(updateDoc(at, { result: r({ date: '<b>soon' }) }));
+  await assertSucceeds(updateDoc(at, { result: r({ placeUrl: 'https://maps.app.goo.gl/abc', date: '2026-12-31' }) }));
+});
+
+test('draw evidence: distinct candidates, and the counter moves only with its draw', async () => {
+  await createRoom(google('owner'), 'owner');
+  await createMeetup(google('owner'));
+  const db = google('owner');
+  const base = ['rooms', ROOM, 'meetups', 'm1'];
+  await assertFails(updateDoc(doc(db, ...base), { 'drawCount.date': 1 }));
+  const b = writeBatch(db);
+  b.update(doc(db, ...base), { 'drawCount.date': 1 });
+  b.set(doc(db, ...base, 'draws', 'date-1'), { kind: 'date', candidates: ['2026-12-31', '2026-12-31'], result: '2026-12-31', n: 1, pid: 'owner', at: serverTimestamp() });
+  await assertFails(b.commit());
+});
+
+test('users: createdAt is fixed and freed moves only with a gang deletion', async () => {
+  await createRoom(google('owner'), 'owner');
+  const u = doc(google('owner'), 'users', 'owner');
+  await assertFails(updateDoc(u, { createdAt: 'x'.repeat(1000) }));
+  await assertFails(updateDoc(u, { freed: 'anything' }));
+  await assertFails(setDoc(doc(google('nat'), 'users', 'nat'), { name: 'Nat', color: 1, roomCount: 0, rooms: [], createdAt: 'later' }));
 });
 
 // ------------------------------------------------------------------ everything else

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, updateDoc, Timestamp } from 'firebase/firestore';
+import { doc, collection, setDoc, getDoc, getDocs, updateDoc, Timestamp } from 'firebase/firestore';
 
 const BASE = 'http://localhost:5173';
 const ROOM = 'room1';
@@ -243,6 +243,133 @@ try {
     await shot('6-settings');
     await page.getByRole('button', { name: 'ตามเครื่อง', exact: true }).click();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme || ''), '');
+  });
+
+  // ----- Phase 4, as a gang owner signed in with Google (a second gang, so the steps above are untouched) -----
+  const owner = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  owner.on('pageerror', (e) => errors.push('owner pageerror: ' + e.message));
+  owner.on('console', (m) => { if (m.type() === 'error') errors.push('owner console: ' + m.text()); });
+  const G = 'room2';
+  const G_CODE = 'P4GANG';
+  let me = '';
+  const read = async (fn) => { let out; await env.withSecurityRulesDisabled(async (ctx) => { out = await fn(ctx.firestore()); }); return out; };
+
+  await step('a Google owner with a second gang, a meetup with entries, places and draws', async () => {
+    await owner.goto(BASE + '/');
+    await owner.getByRole('button', { name: 'เข้าด้วย Google' }).waitFor({ timeout: 15000 });
+    // The Auth emulator takes an unsigned Google credential.
+    me = await owner.evaluate(async () => {
+      const { auth } = await import('./src/firebase.js');
+      const { GoogleAuthProvider, signInWithCredential } = await import('firebase/auth');
+      const cred = GoogleAuthProvider.credential(JSON.stringify({ sub: 'yok', email: 'yok@example.com', email_verified: true, name: 'หยก' }));
+      return (await signInWithCredential(auth, cred)).user.uid;
+    });
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const m = (name, color, role, kind = 'member') => ({ name, color, kind, role, status: 'active', pid: '', joinCode: G_CODE, joinedAt: now });
+      await setDoc(doc(db, 'users', me), { name: 'หยก', color: 0, roomCount: 1, rooms: [G], createdAt: now });
+      await setDoc(doc(db, 'admins', me), {});
+      await setDoc(doc(db, 'joinCodes', G_CODE), { roomId: G, name: 'แก๊งทดสอบ' });
+      await setDoc(doc(db, 'rooms', G), { name: 'แก๊งทดสอบ', ownerUid: me, joinCode: G_CODE, createdAt: now });
+      await setDoc(doc(db, 'rooms', G, 'members', me), { ...m('หยก', 0, 'owner'), pid: me });
+      await setDoc(doc(db, 'rooms', G, 'members', 'beer'), { ...m('เบียร์', 2, 'participant'), pid: 'beer' });
+      await setDoc(doc(db, 'rooms', G, 'members', 'nan'), { ...m('แนน', 4, 'participant'), pid: 'nan' });
+      await setDoc(doc(db, 'rooms', G, 'invites', 'QWERTYUP'), { name: 'มอส', color: 8, pid: 'g_QWERTYUP', claimedBy: null, createdBy: me, createdAt: now });
+      const mt = ['rooms', G, 'meetups', 'mt'];
+      await setDoc(doc(db, ...mt), { title: 'ทริปทดสอบ', status: 'open', result: null, drawCount: { date: 2, place: 0 }, createdBy: me, createdAt: now });
+      for (const pid of [me, 'beer', 'nan']) {
+        await setDoc(doc(db, ...mt, 'avail', pid), { dates: keyAfter(5), voteDates: '', votePlaces: [], hidden: false, updatedAt: now });
+      }
+      await setDoc(doc(db, ...mt, 'places', 'p1'), { title: 'ร้านหนึ่ง', mapsUrl: '', gPlaceId: '', address: '', note: '', pid: 'beer', createdAt: now });
+      for (const n of [1, 2]) {
+        await setDoc(doc(db, ...mt, 'draws', 'd' + n), { kind: 'date', candidates: [keyAfter(5), keyAfter(6)], result: keyAfter(5), n, pid: me, at: now });
+      }
+      await setDoc(doc(db, 'rooms', G, 'meetups', 'mt2'), { title: 'นัดที่สอง', status: 'done', result: null, drawCount: { date: 0, place: 0 }, createdBy: 'beer', createdAt: now });
+      await setDoc(doc(db, 'rooms', G, 'meetups', 'mt2', 'avail', 'beer'), { dates: '', voteDates: '', votePlaces: [], hidden: false, updatedAt: now });
+    });
+  });
+
+  await step('the creator names a helper, then deletes the meetup with everything in it', async () => {
+    await owner.goto(BASE + '/#m-' + G + '-mt');
+    await owner.getByRole('heading', { name: 'ทริปทดสอบ' }).waitFor({ timeout: 15000 });
+    await owner.getByTitle('เมนูนัด').click();
+    await owner.getByRole('button', { name: 'ผู้ช่วยดูแลนัด' }).click();
+    const sheet = owner.getByRole('dialog', { name: 'ผู้ช่วยดูแลนัด' });
+    await sheet.locator('li', { hasText: 'เบียร์' }).getByRole('button', { name: 'ตั้งเป็นผู้ช่วย' }).click();
+    await sheet.locator('li', { hasText: 'เบียร์' }).getByRole('button', { name: '✓ ผู้ช่วย' }).waitFor({ timeout: 10000 });
+    await sheet.getByText('1/5 คน').waitFor();
+    await owner.screenshot({ path: 'e2e-shots/p4-helpers.png', fullPage: true });
+    assert.deepEqual(await read(async (db) => (await getDoc(doc(db, 'rooms', G, 'meetups', 'mt'))).data().helpers), ['beer']);
+    await sheet.getByRole('button', { name: 'เสร็จ' }).click();
+    await owner.locator('.tag', { hasText: /^ผู้ช่วย$/ }).first().waitFor({ state: 'attached' }); // tagged in "ใครอยู่ในนัดนี้"
+
+    await owner.getByTitle('เมนูนัด').click();
+    await owner.getByRole('button', { name: 'ลบนัด' }).click();
+    await owner.getByRole('button', { name: 'กดอีกครั้ง: ลบนัดถาวร' }).click();
+    await owner.waitForURL(/#r-room2$/, { timeout: 15000 });
+    const left = await read(async (db) => {
+      const base = ['rooms', G, 'meetups', 'mt'];
+      const counts = await Promise.all(['avail', 'places', 'draws'].map(async (c) => (await getDocs(collection(db, ...base, c))).size));
+      return { meetup: (await getDoc(doc(db, ...base))).exists(), counts };
+    });
+    assert.deepEqual(left, { meetup: false, counts: [0, 0, 0] }, 'meetup and its entries, places and draws are gone');
+  });
+
+  await step('the admin overview counts gangs, people and meetups', async () => {
+    await owner.goto(BASE + '/#admin');
+    await owner.reload(); // admins/{uid} was seeded after sign-in; the app checks it when the user signs in
+    await owner.getByRole('heading', { name: 'ภาพรวมระบบ' }).waitFor({ timeout: 15000 });
+    const main = owner.locator('main');
+    await main.getByText('แก๊งทดสอบ').waitFor({ timeout: 15000 });
+    await main.getByText('แก๊งมหาลัย').waitFor();
+    await main.getByText(/ผู้สร้าง หยก · 3 คน · นัดเปิด 0 \/ ปิด 1/).waitFor();
+    await owner.getByRole('link', { name: 'ภาพรวมระบบ' }).first().waitFor({ state: 'attached' }); // in the menu, for admins only
+    await owner.screenshot({ path: 'e2e-shots/p4-admin.png', fullPage: true });
+  });
+
+  await step('the owner hands the gang over, and only to a Google member', async () => {
+    await owner.goto(BASE + '/#manage-' + G);
+    await owner.getByRole('heading', { name: 'จัดการแก๊ง' }).waitFor({ timeout: 15000 });
+    await owner.getByRole('button', { name: 'จัดการ เบียร์' }).click();
+    await owner.getByRole('button', { name: 'โอนความเป็นผู้สร้างแก๊ง' }).click();
+    const confirm = owner.getByRole('button', { name: 'โอนให้เบียร์' });
+    assert.ok(await confirm.isDisabled(), 'needs "เข้าใจแล้ว" first');
+    await owner.getByLabel('เข้าใจแล้ว').check();
+    await owner.screenshot({ path: 'e2e-shots/p4-transfer.png', fullPage: true });
+    await confirm.click();
+    await owner.getByText('เบียร์ เป็นผู้สร้างแก๊งแล้ว คุณเป็นผู้ดูแลแก๊ง').waitFor({ timeout: 10000 });
+    const roles = await read(async (db) => [
+      (await getDoc(doc(db, 'rooms', G))).data().ownerUid,
+      (await getDoc(doc(db, 'rooms', G, 'members', 'beer'))).data().role,
+      (await getDoc(doc(db, 'rooms', G, 'members', me))).data().role,
+    ]);
+    assert.deepEqual(roles, ['beer', 'owner', 'cohost']);
+    // Now a co-host: leaving is allowed, deleting the gang is not offered.
+    await owner.getByText('ขั้นสูง').click();
+    await owner.getByRole('button', { name: 'ออกจากแก๊ง' }).waitFor();
+    assert.equal(await owner.getByRole('button', { name: 'ลบแก๊ง' }).count(), 0);
+  });
+
+  await step('the owner deletes the whole gang', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { // hand it back for this step
+      const db = ctx.firestore();
+      await updateDoc(doc(db, 'rooms', G), { ownerUid: me });
+      await updateDoc(doc(db, 'rooms', G, 'members', me), { role: 'owner' });
+      await updateDoc(doc(db, 'rooms', G, 'members', 'beer'), { role: 'participant' });
+    });
+    await owner.getByRole('button', { name: 'ลบแก๊ง', exact: true }).click({ timeout: 10000 });
+    await owner.getByText(/หายทั้งหมด: 1 นัด/).waitFor();
+    await owner.getByRole('button', { name: 'กดอีกครั้ง: ลบแก๊งและทุกนัดถาวร' }).click();
+    await owner.waitForURL((u) => !u.hash || u.hash === '#', { timeout: 20000 });
+    const left = await read(async (db) => ({
+      room: (await getDoc(doc(db, 'rooms', G))).exists(),
+      code: (await getDoc(doc(db, 'joinCodes', G_CODE))).exists(),
+      members: (await getDocs(collection(db, 'rooms', G, 'members'))).size,
+      invites: (await getDocs(collection(db, 'rooms', G, 'invites'))).size,
+      meetups: (await getDocs(collection(db, 'rooms', G, 'meetups'))).size,
+      avail: (await getDocs(collection(db, 'rooms', G, 'meetups', 'mt2', 'avail'))).size,
+    }));
+    assert.deepEqual(left, { room: false, code: false, members: 0, invites: 0, meetups: 0, avail: 0 });
   });
 
   await step('no errors in the browser console', async () => {

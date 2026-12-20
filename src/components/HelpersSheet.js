@@ -1,5 +1,5 @@
 import { computed } from 'vue';
-import { meetup, meetRoster, people, setHelpers, HELPERS_MAX, personByPid, say, explain } from '../store.js';
+import { meetup, meetRoster, setHelpers, HELPERS_MAX, personByPid, say, explain } from '../store.js';
 import { chipStyle } from '../lib/palette.js';
 
 // "ผู้ช่วยดูแลนัด": the meetup's creator (or a gang host) names up to 5 gang members who help run it.
@@ -7,17 +7,16 @@ export default {
   name: 'HelpersSheet',
   emits: ['close'],
   setup() {
-    const helpers = computed(() => (meetup.data && meetup.data.helpers) || []);
     const creator = computed(() => meetup.data && personByPid.value.get(meetup.data.createdBy));
     // Gang hosts run every meetup already, and meetup-only guests cannot help run one.
     const candidates = computed(() => meetRoster.value.filter((p) => !p.meetId && p.role === 'participant' && p.pid !== meetup.data.createdBy));
+    // Someone who left, became a host or a meetup-only guest since does not hold a seat.
+    const helpers = computed(() => ((meetup.data && meetup.data.helpers) || []).filter((pid) => candidates.value.some((p) => p.pid === pid)));
     const guests = computed(() => meetRoster.value.filter((p) => p.meetId));
     const full = computed(() => helpers.value.length >= HELPERS_MAX);
     async function toggle(p) {
       const on = helpers.value.includes(p.pid);
-      // Drop pids of people no longer in the gang, so they do not take a seat.
-      const known = new Set(people.value.map((x) => x.pid));
-      const next = on ? helpers.value.filter((x) => x !== p.pid) : [...helpers.value.filter((x) => known.has(x)), p.pid];
+      const next = on ? helpers.value.filter((x) => x !== p.pid) : [...helpers.value, p.pid];
       try { await setHelpers(next); } catch (e) { say(explain(e), 'error'); }
     }
     return { helpers, creator, candidates, guests, full, toggle, chipStyle, HELPERS_MAX };

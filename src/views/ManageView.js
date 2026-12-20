@@ -76,11 +76,13 @@ export default {
       catch (e) { say(explain(e), 'error'); }
     }
     // Hand the gang over (Discord-style: tick that you understand, then confirm). Only to an active Google gang member.
-    const canTake = (m) => isOwner.value && m.kind === 'member' && !m.meetId && m.uid !== myMember.value.uid;
+    // The person's Google member doc (someone who came by personal link and signed in later may also have guest docs).
+    const googleDoc = (m) => room.members.find((x) => x.pid === m.pid && x.kind === 'member' && x.status === 'active' && !x.meetId);
+    const canTake = (m) => isOwner.value && !m.meetId && m.uid !== myMember.value.uid && !!googleDoc(m);
     const handover = reactive({ uid: '', ok: false, busy: false });
     async function transfer(m) {
       handover.busy = true;
-      try { await transferOwnership(m); openMenu.value = ''; handover.uid = ''; say(m.name + ' เป็นผู้สร้างแก๊งแล้ว คุณเป็นผู้ดูแลแก๊ง'); }
+      try { await transferOwnership(googleDoc(m)); openMenu.value = ''; handover.uid = ''; say(m.name + ' เป็นผู้สร้างแก๊งแล้ว คุณเป็นผู้ดูแลแก๊ง'); }
       catch (e) { say(explain(e), 'error'); }
       handover.busy = false;
     }

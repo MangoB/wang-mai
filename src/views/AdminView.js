@@ -20,7 +20,8 @@ export default {
   template: /* html */ `
   <section class="stack" style="gap: 16px">
     <h1>ภาพรวมระบบ</h1>
-    <p v-if="!isAdmin" class="sheet">หน้านี้สำหรับผู้ดูแลระบบเท่านั้น <a href="#">กลับหน้าแรก</a></p>
+    <p v-if="isAdmin === false" class="sheet">หน้านี้สำหรับผู้ดูแลระบบเท่านั้น <a href="#">กลับหน้าแรก</a></p>
+    <p v-else-if="isAdmin === null" class="muted">กำลังโหลด…</p>
     <template v-else>
       <p v-if="error" class="sheet">{{ error }}</p>
       <p v-else-if="!gangs" class="muted">กำลังโหลด…</p>

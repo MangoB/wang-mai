@@ -576,6 +576,93 @@ test('an admin reads every gang; nobody else lists gangs', async () => {
   await assertFails(getDoc(doc(google('owner'), 'admins', 'boss')));
 });
 
+test('rules budget: a big meetup and a big gang delete in the batch sizes the app uses', async () => {
+  await createRoom(google('owner'), 'owner');
+  await joinAsMember(google('nat'), 'nat');
+  await createMeetup(google('nat'), 'big', 'nat');
+  const base = ['rooms', ROOM, 'meetups', 'big'];
+  const avail = Array.from({ length: 30 }, (_, i) => 'p' + i);
+  const places = Array.from({ length: 20 }, (_, i) => 'pl' + i);
+  const draws = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'];
+  const members = Array.from({ length: 20 }, (_, i) => 'm' + i);
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    const b = writeBatch(f);
+    avail.forEach((x) => b.set(doc(f, ...base, 'avail', x), { x: 1 }));
+    places.forEach((x) => b.set(doc(f, ...base, 'places', x), { x: 1, pid: 'someone' }));
+    draws.forEach((x) => b.set(doc(f, ...base, 'draws', x), { x: 1 }));
+    members.forEach((x) => b.set(doc(f, 'rooms', ROOM, 'members', x), { name: x, color: 1, kind: 'member', role: 'participant', status: 'active', pid: x }));
+    await b.commit();
+  });
+  // The meetup's creator (not a host): places in one batch of 20, then 30 entries + 6 draws + the meetup.
+  const nat = google('nat');
+  const p = writeBatch(nat);
+  places.forEach((x) => p.delete(doc(nat, ...base, 'places', x)));
+  await assertSucceeds(p.commit());
+  const last = writeBatch(nat);
+  avail.forEach((x) => last.delete(doc(nat, ...base, 'avail', x)));
+  draws.forEach((x) => last.delete(doc(nat, ...base, 'draws', x)));
+  last.delete(doc(nat, ...base));
+  await assertSucceeds(last.commit());
+  // The owner removes 20 members in one batch.
+  const owner = google('owner');
+  const m = writeBatch(owner);
+  members.forEach((x) => m.delete(doc(owner, 'rooms', ROOM, 'members', x)));
+  await assertSucceeds(m.commit());
+});
+
+test('a meetup-only guest whose pid sits in helpers still cannot run the meetup', async () => {
+  await createRoom(google('owner'), 'owner');
+  await createMeetup(google('owner'), 'm1', 'owner');
+  await createInvite(google('owner'), 'owner');
+  await claimInvite(guest('mos'), 'mos');
+  await updateDoc(doc(google('owner'), 'rooms', ROOM, 'members', 'mos'), { meetId: 'm1' });
+  await updateDoc(doc(google('owner'), 'rooms', ROOM, 'meetups', 'm1'), { helpers: [MOS_PID] });
+  const db = guest('mos');
+  await assertFails(updateDoc(doc(db, 'rooms', ROOM, 'meetups', 'm1'), { title: 'ของฉัน' }));
+  await assertFails(setDoc(doc(db, 'rooms', ROOM, 'invites', 'AAAAAAAA'), {
+    name: 'ต้น', color: 3, pid: 'g_AAAAAAAA', claimedBy: null, createdBy: 'mos', createdAt: serverTimestamp(), meetId: 'm1',
+  }));
+});
+
+test('hand-over refuses a blocked or meetup-only member, and a co-host cannot delete the gang with their own doc', async () => {
+  await createRoom(google('owner'), 'owner');
+  await joinAsMember(google('nat'), 'nat');
+  await joinAsMember(google('pim'), 'pim');
+  await createMeetup(google('owner'));
+  const o = google('owner');
+  await updateDoc(doc(o, 'rooms', ROOM, 'members', 'nat'), { status: 'blocked' });
+  await updateDoc(doc(o, 'rooms', ROOM, 'members', 'pim'), { meetId: 'm1' });
+  for (const to of ['nat', 'pim']) {
+    const b = writeBatch(o);
+    b.update(doc(o, 'rooms', ROOM), { ownerUid: to });
+    b.update(doc(o, 'rooms', ROOM, 'members', to), { role: 'owner' });
+    b.update(doc(o, 'rooms', ROOM, 'members', 'owner'), { role: 'cohost' });
+    await assertFails(b.commit());
+  }
+  await joinAsMember(google('ton'), 'ton');
+  await updateDoc(doc(o, 'rooms', ROOM, 'members', 'ton'), { role: 'cohost' });
+  const t = google('ton');
+  const b = writeBatch(t);
+  b.delete(doc(t, 'rooms', ROOM, 'members', 'ton'));
+  b.delete(doc(t, 'rooms', ROOM));
+  await assertFails(b.commit());
+});
+
+test('a helper cannot delete the meetup together with its evidence', async () => {
+  await createRoom(google('owner'), 'owner');
+  await joinAsMember(google('nat'), 'nat');
+  await joinAsMember(google('pim'), 'pim');
+  await createMeetup(google('nat'), 'mine', 'nat');
+  await updateDoc(doc(google('nat'), 'rooms', ROOM, 'meetups', 'mine'), { helpers: ['pim'] });
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'rooms', ROOM, 'meetups', 'mine', 'draws', 'd1'), { x: 1 }));
+  const pim = google('pim');
+  const b = writeBatch(pim);
+  b.delete(doc(pim, 'rooms', ROOM, 'meetups', 'mine', 'draws', 'd1'));
+  b.delete(doc(pim, 'rooms', ROOM, 'meetups', 'mine'));
+  await assertFails(b.commit());
+});
+
 // ------------------------------------------------------------------ everything else
 
 test('admins collection and unknown paths are closed', async () => {

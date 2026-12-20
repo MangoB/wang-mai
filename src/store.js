@@ -89,11 +89,12 @@ function applyUser(user) {
 onAuthStateChanged(auth, applyUser);
 
 // ------------------------------------------------------------------ admin (admins/{uid} is set in the console only)
-export const isAdmin = ref(false);
+/** null while checking, then true/false. */
+export const isAdmin = ref(null);
 watch(() => session.user && !session.user.isAnonymous && session.user.uid, async (uid) => {
-  isAdmin.value = false;
+  isAdmin.value = uid ? null : false;
   if (!uid) return;
-  try { isAdmin.value = (await getDoc(doc(db, 'admins', uid))).exists(); } catch { /* not an admin */ }
+  try { isAdmin.value = (await getDoc(doc(db, 'admins', uid))).exists(); } catch { isAdmin.value = false; }
 }, { immediate: true });
 
 /** Every gang with its people and meetup counts. Read-only. */
@@ -101,7 +102,9 @@ watch(() => session.user && !session.user.isAnonymous && session.user.uid, async
 export async function loadAdminOverview() {
   const rs = await getDocs(collection(db, 'rooms'));
   return Promise.all(rs.docs.map(async (r) => {
-    const [ms, mt] = await Promise.all([getDocs(collection(db, 'rooms', r.id, 'members')), getDocs(collection(db, 'rooms', r.id, 'meetups'))]);
+    let ms; let mt;
+    try { [ms, mt] = await Promise.all([getDocs(collection(db, 'rooms', r.id, 'members')), getDocs(collection(db, 'rooms', r.id, 'meetups'))]); }
+    catch { return { id: r.id, name: r.data().name + ' (อ่านไม่ได้)', createdAt: r.data().createdAt, owner: '', people: 0, open: 0, done: 0 }; }
     const members = onePerPerson(ms.docs.map((d) => ({ uid: d.id, ...d.data() })));
     const owner = members.find((m) => m.uid === r.data().ownerUid);
     const open = mt.docs.filter((d) => d.data().status === 'open').length;
@@ -537,11 +540,12 @@ export async function transferOwnership(m) {
 
 // Firestore takes at most 500 writes per batch; deleting a document leaves its subcollections behind,
 // so a gang or meetup is deleted from the bottom up. Each step can be retried: what is gone stays gone.
-const BATCH = 450;
+// Small batches: every delete runs the membership rules, and rules stop at 1,000 evaluated expressions per request.
+const CHUNK = 20;
 async function deleteAll(refs) {
-  for (let i = 0; i < refs.length; i += BATCH) {
+  for (let i = 0; i < refs.length; i += CHUNK) {
     const b = writeBatch(db);
-    refs.slice(i, i + BATCH).forEach((r) => b.delete(r));
+    refs.slice(i, i + CHUNK).forEach((r) => b.delete(r));
     await b.commit();
   }
 }
@@ -550,31 +554,34 @@ async function deleteAll(refs) {
 async function wipeMeetup(roomId, meetId) {
   const base = ['rooms', roomId, 'meetups', meetId];
   const [av, pl, dr] = await Promise.all(['avail', 'places', 'draws'].map((c) => getDocs(collection(db, ...base, c))));
-  const last = [...av.docs, ...dr.docs].map((d) => d.ref);
-  let places = pl.docs.map((d) => d.ref);
-  // Places may go first if everything would not fit in one batch; entries and evidence go with the meetup.
-  if (last.length + places.length >= BATCH) { await deleteAll(places); places = []; }
-  await deleteAll([...last, ...places, doc(db, ...base)]);
+  // Places go first in small batches; entries and draw evidence may only go in the batch that deletes the meetup.
+  await deleteAll(pl.docs.map((d) => d.ref));
+  const b = writeBatch(db);
+  [...av.docs, ...dr.docs].forEach((d) => b.delete(d.ref));
+  b.delete(doc(db, ...base));
+  await b.commit();
 }
 
 export async function deleteMeetup() {
   await wipeMeetup(room.id, meetup.id);
 }
 
-/** Owner only: every meetup, then invites and members, then the gang itself. onStep(done, total) reports meetups. */
+/** Owner only: invites and members first (so nobody adds a meetup meanwhile), every meetup, then the gang itself.
+ *  onStep(done, total) reports meetups. */
 export async function deleteRoom(onStep = () => {}) {
   const id = room.id;
   const code = room.data.joinCode;
+  const [inv, mem] = await Promise.all([getDocs(collection(db, 'rooms', id, 'invites')), getDocs(collection(db, 'rooms', id, 'members'))]);
+  const mine = doc(db, 'rooms', id, 'members', session.user.uid);
+  await deleteAll([...inv.docs.map((d) => d.ref), ...mem.docs.filter((d) => d.id !== mine.id).map((d) => d.ref)]);
   const ms = await getDocs(collection(db, 'rooms', id, 'meetups'));
   let done = 0;
   onStep(done, ms.size);
   for (const m of ms.docs) { await wipeMeetup(id, m.id); onStep(++done, ms.size); }
-  const [inv, mem] = await Promise.all([getDocs(collection(db, 'rooms', id, 'invites')), getDocs(collection(db, 'rooms', id, 'members'))]);
-  const mine = doc(db, 'rooms', id, 'members', session.user.uid);
-  await deleteAll([...inv.docs.map((d) => d.ref), ...mem.docs.filter((d) => d.id !== mine.id).map((d) => d.ref)]);
+  const codeRef = doc(db, 'joinCodes', code);
   const b = writeBatch(db);
   b.delete(mine);
-  b.delete(doc(db, 'joinCodes', code));
+  if ((await getDoc(codeRef)).exists()) b.delete(codeRef); // an old gang may have lost its code doc
   b.delete(doc(db, 'rooms', id));
   await b.commit();
   forgetRoom(id);

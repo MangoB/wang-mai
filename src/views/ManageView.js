@@ -265,7 +265,7 @@ export default {
             <button v-if="!isOwner" class="btn danger" @click="act('leave', leave)">{{ confirm === 'leave' ? 'กดอีกครั้งเพื่อออกจากแก๊ง' : 'ออกจากแก๊ง' }}</button>
             <template v-if="isOwner">
               <span class="small muted">อยากออกจากแก๊ง? โอนความเป็นผู้สร้างแก๊งก่อน (ที่เมนู ⋯ ของคนนั้น)</span>
-              <p v-if="confirm === 'delete'" class="small" style="margin: 0; color: var(--danger)">หายทั้งหมด: {{ room.meetups.length }} นัด (วันว่าง โหวต สถานที่ หลักฐานการสุ่ม) · สมาชิก {{ people.length }} คน<template v-if="pending.length"> · ลิงก์ที่ยังไม่มีคนใช้ {{ pending.length }} อัน</template> · กู้คืนไม่ได้</p>
+              <p v-if="confirm === 'delete'" class="small" style="margin: 0; color: var(--danger)">หายทั้งหมด: {{ room.meetups.length }} นัด (วันว่าง โหวต สถานที่ หลักฐานการสุ่ม) · สมาชิก {{ people.length }} คน<template v-if="pending.length"> · ลิงก์ที่ยังไม่มีคนใช้ {{ pending.length }} อัน</template> · กู้คืนไม่ได้ · คุณได้สิทธิ์สร้างแก๊งคืน 1 แก๊ง</p>
               <p v-if="wipe.done >= 0" role="status" class="small" style="margin: 0"><b>กำลังลบ… นัดที่ {{ Math.min(wipe.done + 1, wipe.total) }} จาก {{ wipe.total }}</b> อย่าเพิ่งปิดหน้านี้</p>
               <p v-if="wipe.stopped" role="alert" class="small" style="margin: 0"><b>ลบไม่ครบ แก๊งยังอยู่</b> กดลบแก๊งอีกครั้งเพื่อลบที่เหลือ</p>
               <button class="btn danger" :disabled="wipe.done >= 0" @click="act('delete', destroy)">{{ wipe.done >= 0 ? 'กำลังลบ…' : confirm === 'delete' ? 'กดอีกครั้ง: ลบแก๊งและทุกนัดถาวร' : 'ลบแก๊ง' }}</button>

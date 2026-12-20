@@ -274,6 +274,7 @@ try {
       await setDoc(doc(db, 'rooms', G, 'members', me), { ...m('หยก', 0, 'owner'), pid: me });
       await setDoc(doc(db, 'rooms', G, 'members', 'beer'), { ...m('เบียร์', 2, 'participant'), pid: 'beer' });
       await setDoc(doc(db, 'rooms', G, 'members', 'nan'), { ...m('แนน', 4, 'participant'), pid: 'nan' });
+      await setDoc(doc(db, 'rooms', G, 'members', 'ton'), { name: 'ต้น', color: 6, kind: 'guest', role: 'participant', status: 'active', pid: 'g_TONTONTN', meetId: 'mt', joinedAt: now });
       await setDoc(doc(db, 'rooms', G, 'invites', 'QWERTYUP'), { name: 'มอส', color: 8, pid: 'g_QWERTYUP', claimedBy: null, createdBy: me, createdAt: now });
       const mt = ['rooms', G, 'meetups', 'mt'];
       await setDoc(doc(db, ...mt), { title: 'ทริปทดสอบ', status: 'open', result: null, drawCount: { date: 2, place: 0 }, createdBy: me, createdAt: now });
@@ -305,7 +306,7 @@ try {
 
     await owner.getByTitle('เมนูนัด').click();
     await owner.getByRole('button', { name: 'ลบนัด' }).click();
-    await owner.getByRole('button', { name: 'กดอีกครั้ง: ลบนัดถาวร' }).click();
+    await owner.getByRole('button', { name: 'กดอีกครั้ง: ลบนัดถาวร (แขกของนัดนี้ 1 คนออกด้วย)' }).click();
     await owner.waitForURL(/#r-room2$/, { timeout: 15000 });
     const left = await read(async (db) => {
       const base = ['rooms', G, 'meetups', 'mt'];
@@ -313,6 +314,7 @@ try {
       return { meetup: (await getDoc(doc(db, ...base))).exists(), counts };
     });
     assert.deepEqual(left, { meetup: false, counts: [0, 0, 0] }, 'meetup and its entries, places and draws are gone');
+    assert.equal(await read(async (db) => (await getDoc(doc(db, 'rooms', G, 'members', 'ton'))).exists()), false, 'its meetup-only guest left with it');
   });
 
   await step('the admin overview counts gangs, people and meetups', async () => {
@@ -370,6 +372,9 @@ try {
       avail: (await getDocs(collection(db, 'rooms', G, 'meetups', 'mt2', 'avail'))).size,
     }));
     assert.deepEqual(left, { room: false, code: false, members: 0, invites: 0, meetups: 0, avail: 0 });
+    const quota = await read(async (db) => (await getDoc(doc(db, 'users', me))).data());
+    assert.equal(quota.roomCount, 0, 'the gang quota came back');
+    assert.deepEqual(quota.rooms, []);
   });
 
   await step('no errors in the browser console', async () => {

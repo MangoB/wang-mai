@@ -55,6 +55,13 @@ service cloud.firestore {
     }
     function runsMeetup(d, pid) { return d.createdBy == pid || pid in d.get('helpers', []); }
     function isHost(roomId) { return isMember(roomId) && member(roomId).role in ['owner', 'cohost']; }
+    // A meetup-only guest (or their unused link) goes in the batch that deletes their meetup, by whoever may delete it.
+    function leavesWithMeetup(roomId, d) {
+      return d.get('meetId', null) is string
+        && !existsAfter(docPath('rooms/' + roomId + '/meetups/' + d.meetId))
+        && (isHost(roomId) || (inGang(roomId)
+            && get(docPath('rooms/' + roomId + '/meetups/' + d.meetId)).data.createdBy == member(roomId).pid));
+    }
     function isOwner(roomId) { return isMember(roomId) && member(roomId).role == 'owner'; }
 
     match /admins/{id} {
@@ -65,18 +72,25 @@ service cloud.firestore {
     // ----- member accounts (Google only) -----
     match /users/{id} {
       function validUser(d) {
-        return d.keys().hasOnly(['name', 'color', 'roomCount', 'rooms', 'createdAt'])
+        return d.keys().hasOnly(['name', 'color', 'roomCount', 'rooms', 'createdAt', 'freed'])
           && str(d.name, 1, 30) && personColor(d.color)
           && d.roomCount is int && isList(d.rooms, 50);
       }
       allow read: if signedIn() && id == uid();
       allow create: if isGoogle() && id == uid()
         && validUser(request.resource.data) && request.resource.data.roomCount == 0;
-      // roomCount never decreases and goes up by one only together with creating a room (max 5).
+      // roomCount goes up by one only together with creating a room (max 5), and back down by one only in the batch
+      // that deletes a gang this user owns: `freed` names it, and it leaves `rooms` (the quota comes back).
+      function freesRoom(n, o) {
+        return n.get('freed', null) is string && n.freed in o.rooms && !(n.freed in n.rooms)
+          && !existsAfter(docPath('rooms/' + n.freed)) && get(docPath('rooms/' + n.freed)).data.ownerUid == uid();
+      }
       allow update: if isGoogle() && id == uid()
         && validUser(request.resource.data)
         && (request.resource.data.roomCount == resource.data.roomCount
-            || (request.resource.data.roomCount == resource.data.roomCount + 1 && request.resource.data.roomCount <= 5));
+            || (request.resource.data.roomCount == resource.data.roomCount + 1 && request.resource.data.roomCount <= 5)
+            || (request.resource.data.roomCount == resource.data.roomCount - 1 && request.resource.data.roomCount >= 0
+                && freesRoom(request.resource.data, resource.data)));
     }
 
     // ----- room codes: knowing the code is the secret (get only, never list) -----
@@ -188,12 +202,13 @@ service cloud.firestore {
         // The owner's own doc goes only together with the gang itself.
         allow delete: if resource.data.role != 'owner' && (mid == uid() || isHost(roomId));
         allow delete: if mid == uid() && !existsAfter(docPath('rooms/' + roomId)) && isOwner(roomId);
+        allow delete: if resource.data.role != 'owner' && leavesWithMeetup(roomId, resource.data);
       }
 
       // ----- guest invites: the document id is the guest's personal code -----
       match /invites/{c} {
         allow get: if signedIn();
-        allow list: if isHost(roomId);
+        allow list: if isHost(roomId) || (signedIn() && resource.data.createdBy == uid());
         // A new person's pid comes from the code itself (unique, so nobody can pose as someone else). A host may
         // reissue a lost link: same pid, and the old link is deleted in the same batch (its devices lose access).
         // Only for someone who still depends on that link: unclaimed, or claimed by a guest (not by someone who has
@@ -221,7 +236,7 @@ service cloud.firestore {
         allow update: if isHost(roomId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['meetId'])
           && meetScope(request.resource.data);
-        allow delete: if isHost(roomId);
+        allow delete: if isHost(roomId) || leavesWithMeetup(roomId, resource.data);
       }
 
       // ----- meetups -----

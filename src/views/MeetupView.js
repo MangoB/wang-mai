@@ -77,7 +77,8 @@ export default {
     async function remove() {
       if (confirmKey.value !== 'delete') { confirmKey.value = 'delete'; return; }
       deleting.value = true;
-      try { await deleteMeetup(); location.hash = '#r-' + props.roomId; say('ลบนัดแล้ว'); } catch (e) { say(explain(e) + ' กดลบอีกครั้งเพื่อลบที่เหลือ', 'error'); }
+      const n = guests.value;
+      try { await deleteMeetup(); location.hash = '#r-' + props.roomId; say(n ? 'ลบนัดแล้ว แขกของนัดนี้ ' + n + ' คนออกจากแก๊งด้วย' : 'ลบนัดแล้ว'); } catch (e) { say(explain(e) + ' กดลบอีกครั้งเพื่อลบที่เหลือ', 'error'); }
       deleting.value = false;
     }
     const helping = ref(false);
@@ -152,7 +153,7 @@ export default {
               <button v-if="canOwn" type="button" @click="closeMenu(); helping = true">ผู้ช่วยดูแลนัด</button>
               <template v-if="canOwn">
                 <hr>
-                <button type="button" class="danger" :disabled="deleting" @click="remove">{{ deleting ? 'กำลังลบ…' : confirmKey === 'delete' ? 'กดอีกครั้ง: ลบนัดถาวร' : 'ลบนัด' }}</button>
+                <button type="button" class="danger" :disabled="deleting" @click="remove">{{ deleting ? 'กำลังลบ…' : confirmKey === 'delete' ? 'กดอีกครั้ง: ลบนัดถาวร' + (guests ? ' (แขกของนัดนี้ ' + guests + ' คนออกด้วย)' : '') : 'ลบนัด' }}</button>
               </template>
             </div>
           </details>

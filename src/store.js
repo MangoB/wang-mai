@@ -2,7 +2,7 @@
 import { reactive, ref, computed, watch } from 'vue';
 import {
   doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, writeBatch,
-  serverTimestamp, increment, arrayUnion, query, orderBy, where,
+  serverTimestamp, increment, arrayUnion, arrayRemove, query, orderBy, where,
 } from 'firebase/firestore';
 import {
   onAuthStateChanged, signInAnonymously, signInWithPopup, signInWithCredential, linkWithPopup, GoogleAuthProvider, signOut as fbSignOut,
@@ -550,14 +550,23 @@ async function deleteAll(refs) {
   }
 }
 
-/** A meetup with its entries, places and draw evidence. Evidence may only go in the batch that deletes the meetup. */
+/** A meetup with its entries, places, draw evidence, and its meetup-only guests with their unused links.
+ *  Evidence, entries and guests may only go in the batch that deletes the meetup. */
 async function wipeMeetup(roomId, meetId) {
   const base = ['rooms', roomId, 'meetups', meetId];
-  const [av, pl, dr] = await Promise.all(['avail', 'places', 'draws'].map((c) => getDocs(collection(db, ...base, c))));
-  // Places go first in small batches; entries and draw evidence may only go in the batch that deletes the meetup.
+  const invites = collection(db, 'rooms', roomId, 'invites');
+  // Hosts see every link; a meetup's creator sees the links they made themselves.
+  const myLinks = isHost.value ? query(invites, where('meetId', '==', meetId))
+    : query(invites, where('createdBy', '==', session.user.uid), where('meetId', '==', meetId));
+  const [av, pl, dr, gu, li] = await Promise.all([
+    ...['avail', 'places', 'draws'].map((c) => getDocs(collection(db, ...base, c))),
+    getDocs(query(collection(db, 'rooms', roomId, 'members'), where('meetId', '==', meetId))),
+    getDocs(myLinks),
+  ]);
+  // Places go first in small batches; the rest goes with the meetup.
   await deleteAll(pl.docs.map((d) => d.ref));
   const b = writeBatch(db);
-  [...av.docs, ...dr.docs].forEach((d) => b.delete(d.ref));
+  [...av.docs, ...dr.docs, ...gu.docs, ...li.docs].forEach((d) => b.delete(d.ref));
   b.delete(doc(db, ...base));
   await b.commit();
 }
@@ -583,6 +592,11 @@ export async function deleteRoom(onStep = () => {}) {
   b.delete(mine);
   if ((await getDoc(codeRef)).exists()) b.delete(codeRef); // an old gang may have lost its code doc
   b.delete(doc(db, 'rooms', id));
+  // The gang no longer counts toward the 5 a person may create.
+  const p = session.profile;
+  if (isGoogle.value && p && p.roomCount > 0 && (p.rooms || []).includes(id)) {
+    b.update(doc(db, 'users', session.user.uid), { roomCount: increment(-1), rooms: arrayRemove(id), freed: id });
+  }
   await b.commit();
   forgetRoom(id);
 }

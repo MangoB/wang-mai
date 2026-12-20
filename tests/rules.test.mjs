@@ -5,8 +5,8 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion,
-  query, orderBy,
+  doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, arrayRemove,
+  query, orderBy, where,
 } from 'firebase/firestore';
 
 let env;
@@ -522,10 +522,14 @@ test('the owner deletes the whole gang: members and invites first, their own mem
   b1.delete(doc(db, 'rooms', ROOM, 'invites', GUEST_CODE));
   b1.delete(doc(db, 'rooms', ROOM, 'members', 'nat'));
   await assertSucceeds(b1.commit());
+  // The quota comes back only together with deleting a gang you own.
+  const users = doc(db, 'users', 'owner');
+  await assertFails(updateDoc(users, { roomCount: increment(-1), rooms: arrayRemove(ROOM), freed: ROOM }));
   const b2 = writeBatch(db);
   b2.delete(doc(db, 'rooms', ROOM, 'members', 'owner'));
   b2.delete(doc(db, 'joinCodes', CODE));
   b2.delete(doc(db, 'rooms', ROOM));
+  b2.update(users, { roomCount: increment(-1), rooms: arrayRemove(ROOM), freed: ROOM });
   await assertSucceeds(b2.commit());
 });
 
@@ -661,6 +665,56 @@ test('a helper cannot delete the meetup together with its evidence', async () =>
   b.delete(doc(pim, 'rooms', ROOM, 'meetups', 'mine', 'draws', 'd1'));
   b.delete(doc(pim, 'rooms', ROOM, 'meetups', 'mine'));
   await assertFails(b.commit());
+});
+
+test('meetup-only guests and their unused links leave with their meetup, removed by its creator', async () => {
+  await createRoom(google('owner'), 'owner');
+  await joinAsMember(google('nat'), 'nat');
+  await createMeetup(google('nat'), 'mine', 'nat');
+  await createMeetup(google('owner'), 'theirs', 'owner');
+  const nat = google('nat');
+  const link = (code, meetId) => setDoc(doc(nat, 'rooms', ROOM, 'invites', code), {
+    name: 'ต้น', color: 3, pid: 'g_' + code, claimedBy: null, createdBy: 'nat', createdAt: serverTimestamp(), meetId,
+  });
+  await link('AAAAAAAA', 'mine');
+  await link(GUEST_CODE, 'mine');
+  const g = guest('mos'); // มอส claims the link: a guest of "mine"
+  const cb = writeBatch(g);
+  cb.update(doc(g, 'rooms', ROOM, 'invites', GUEST_CODE), { claimedBy: 'mos' });
+  cb.set(doc(g, 'rooms', ROOM, 'members', 'mos'), {
+    name: 'ต้น', color: 3, kind: 'guest', role: 'participant', status: 'active', pid: 'g_' + GUEST_CODE, inviteCode: GUEST_CODE, joinedAt: serverTimestamp(), meetId: 'mine',
+  });
+  await assertSucceeds(cb.commit());
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'rooms', ROOM, 'members', 'other'),
+    { name: 'อื่น', color: 1, kind: 'guest', role: 'participant', status: 'active', pid: 'g_OTHER', meetId: 'theirs' }));
+
+  // The creator finds the links they made for their meetup.
+  const links = await getDocs(query(collection(nat, 'rooms', ROOM, 'invites'), where('createdBy', '==', 'nat'), where('meetId', '==', 'mine')));
+  if (links.size !== 2) throw new Error('links: ' + links.size);
+  await assertFails(getDocs(collection(nat, 'rooms', ROOM, 'invites')));
+
+  await assertFails(deleteDoc(doc(nat, 'rooms', ROOM, 'members', 'mos'))); // not while the meetup is there
+  const wrong = writeBatch(nat);
+  wrong.delete(doc(nat, 'rooms', ROOM, 'members', 'other')); // someone else's meetup
+  wrong.delete(doc(nat, 'rooms', ROOM, 'meetups', 'mine'));
+  await assertFails(wrong.commit());
+
+  const b = writeBatch(nat);
+  b.delete(doc(nat, 'rooms', ROOM, 'members', 'mos'));
+  b.delete(doc(nat, 'rooms', ROOM, 'invites', 'AAAAAAAA'));
+  b.delete(doc(nat, 'rooms', ROOM, 'invites', GUEST_CODE));
+  b.delete(doc(nat, 'rooms', ROOM, 'meetups', 'mine'));
+  await assertSucceeds(b.commit());
+});
+
+test('the gang quota comes back only for a gang you own and delete', async () => {
+  await createRoom(google('owner'), 'owner');
+  await createRoom(google('nat'), 'nat', { roomId: 'room2', code: 'ABCDEF' });
+  const nat = google('nat');
+  // Not for a gang someone else owns, and not while the gang is still there.
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), 'users', 'nat'), { rooms: arrayUnion(ROOM) }));
+  await assertFails(updateDoc(doc(nat, 'users', 'nat'), { roomCount: increment(-1), rooms: arrayRemove(ROOM), freed: ROOM }));
+  await assertFails(updateDoc(doc(nat, 'users', 'nat'), { roomCount: increment(-1), rooms: arrayRemove('room2'), freed: 'room2' }));
 });
 
 // ------------------------------------------------------------------ everything else

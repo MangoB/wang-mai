@@ -1,5 +1,5 @@
 import { computed } from 'vue';
-import { session, isGoogle, home, signOut, signInGoogle } from '../store.js';
+import { session, isGoogle, isAdmin, home, signOut, signInGoogle } from '../store.js';
 import { chipStyle } from '../lib/palette.js';
 
 // The app menu: a drawer on phones (☰), a sidebar on wider screens that folds down to icons.
@@ -17,7 +17,7 @@ export default {
       color: (session.profile && session.profile.color) ?? (home.gangs[0] ? home.gangs[0].me.color : 7),
     }));
     const initial = (s) => (s || '?').charAt(0);
-    return { session, isGoogle, home, me, initial, chipStyle, signOut, signInGoogle };
+    return { session, isGoogle, isAdmin, home, me, initial, chipStyle, signOut, signInGoogle };
   },
   template: /* html */ `
   <div v-if="open" class="scrim" @click="$emit('close')" aria-hidden="true"></div>
@@ -44,6 +44,10 @@ export default {
       <a v-if="isGoogle && session.profile" href="#new" class="nav-item" title="สร้างแก๊งใหม่">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         <span class="label">สร้างแก๊งใหม่</span>
+      </a>
+      <a v-if="isAdmin" href="#admin" class="nav-item" :aria-current="current === 'admin' ? 'page' : null" title="ภาพรวมระบบ">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>
+        <span class="label">ภาพรวมระบบ</span>
       </a>
     </nav>
 

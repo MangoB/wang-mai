@@ -48,10 +48,12 @@ service cloud.firestore {
     }
     // Gang members (not meetup-only guests) start meetups; createdBy holds their pid.
     function inGang(roomId) { return isMember(roomId) && member(roomId).get('meetId', null) == null; }
+    // …and the meetup's creator or helpers invite guests to it.
     function createsOwnMeetupGuest(roomId) {
-      return inGang(roomId) && request.resource.data.get('meetId', null) != null
-        && get(docPath('rooms/' + roomId + '/meetups/' + request.resource.data.meetId)).data.createdBy == member(roomId).pid;
+      return request.resource.data.get('meetId', null) != null && inGang(roomId)
+        && runsMeetup(get(docPath('rooms/' + roomId + '/meetups/' + request.resource.data.meetId)).data, member(roomId).pid);
     }
+    function runsMeetup(d, pid) { return d.createdBy == pid || pid in d.get('helpers', []); }
     function isHost(roomId) { return isMember(roomId) && member(roomId).role in ['owner', 'cohost']; }
     function isOwner(roomId) { return isMember(roomId) && member(roomId).role == 'owner'; }
 
@@ -107,11 +109,19 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && getAfter(docPath('users/' + uid())).data.roomCount == get(docPath('users/' + uid())).data.roomCount + 1
         && getAfter(docPath('joinCodes/' + request.resource.data.joinCode)).data.roomId == roomId;
-      allow update: if isHost(roomId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'joinCode'])
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'joinCode'])
+        && isHost(roomId)
         && str(request.resource.data.name, 1, 40)
         && code6(request.resource.data.joinCode)
         && getAfter(docPath('joinCodes/' + request.resource.data.joinCode)).data.roomId == roomId;
+      // Hand the gang over: the owner names a Google member; in the same batch the new owner's doc becomes 'owner'
+      // and the old owner's becomes 'cohost'.
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid'])
+        && request.resource.data.ownerUid != uid()
+        && isOwner(roomId)
+        && getAfter(docPath('rooms/' + roomId + '/members/' + request.resource.data.ownerUid)).data.role == 'owner'
+        && getAfter(memberRef(roomId)).data.role == 'cohost';
+      // The owner deletes the gang last, after its meetups, invites and members (docs/data-model.md: ลบแก๊ง).
       allow delete: if isOwner(roomId) || isAdmin();
 
       // ----- members -----
@@ -153,16 +163,31 @@ service cloud.firestore {
 
         // Hosts: block/unblock and make someone a guest of one meetup; the owner also promotes/demotes co-hosts.
         // The owner's own doc is untouchable. A meetup-only guest is always a participant.
-        allow update: if isHost(roomId) && resource.data.role != 'owner'
+        allow update: if resource.data.role != 'owner'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'role', 'meetId'])
           && request.resource.data.status in ['active', 'blocked']
           && request.resource.data.role in ['participant', 'cohost']
+          && isHost(roomId)
           && (request.resource.data.role == resource.data.role || isOwner(roomId))
           && meetScope(request.resource.data)
           && (request.resource.data.get('meetId', null) == null || request.resource.data.role == 'participant');
 
+        // Hand-over (see rooms update): the owner makes an active Google gang member the owner and steps down to co-host.
+        function handsOverTo(m) { return getAfter(docPath('rooms/' + roomId)).data.ownerUid == m; }
+        allow update: if mid != uid()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          && request.resource.data.role == 'owner'
+          && resource.data.kind == 'member' && resource.data.status == 'active' && resource.data.get('meetId', null) == null
+          && handsOverTo(mid) && isOwner(roomId);
+        allow update: if mid == uid()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          && request.resource.data.role == 'cohost'
+          && !handsOverTo(mid) && isOwner(roomId);
+
         // Leave (self) or remove (host). Blocked members are kept so they cannot rejoin.
+        // The owner's own doc goes only together with the gang itself.
         allow delete: if resource.data.role != 'owner' && (mid == uid() || isHost(roomId));
+        allow delete: if mid == uid() && !existsAfter(docPath('rooms/' + roomId)) && isOwner(roomId);
       }
 
       // ----- guest invites: the document id is the guest's personal code -----
@@ -204,8 +229,18 @@ service cloud.firestore {
         function meetupData() { return get(docPath('rooms/' + roomId + '/meetups/' + meetId)).data; }
         function isOpen() { return meetupData().status == 'open'; }
         function canSee() { return isMember(roomId) && scopeOk(roomId, meetId); }
-        // Runs this meetup: its creator, or the gang's owner and co-hosts.
-        function canRun() { return isHost(roomId) || (inGang(roomId) && meetupData().createdBy == member(roomId).pid); }
+        // Owns this meetup: its creator, or the gang's owner and co-hosts. They delete it and name its helpers.
+        // Runs it: the owners plus up to 5 helpers (ผู้ช่วยดูแลนัด, gang members by pid).
+        // isMember is checked once and the member doc passed along: rules stop at 1,000 evaluated expressions.
+        function isHostRole(m) { return m.role in ['owner', 'cohost']; }
+        function ownsAs(m) { return isHostRole(m) || (m.get('meetId', null) == null && meetupData().createdBy == m.pid); }
+        function runsAs(m, d) {
+          return isHostRole(m) || (m.get('meetId', null) == null && (d.createdBy == m.pid || m.pid in d.get('helpers', [])));
+        }
+        function canOwn() { return isMember(roomId) && ownsAs(member(roomId)); }
+        function canRun() { return isMember(roomId) && runsAs(member(roomId), meetupData()); }
+        // Gone in this same batch: a meetup's evidence and entries are deleted only together with it.
+        function goingAway() { return !existsAfter(docPath('rooms/' + roomId + '/meetups/' + meetId)); }
         function validResult(r) {
           return r == null || (r is map && r.keys().hasOnly(['date', 'time', 'placeId', 'placeTitle', 'placeUrl'])
             && str(r.get('date', ''), 0, 10) && str(r.get('placeId', ''), 0, 60)
@@ -233,13 +268,16 @@ service cloud.firestore {
           && request.resource.data.drawCount == {'date': 0, 'place': 0}
           && request.resource.data.createdBy == member(roomId).pid
           && request.resource.data.createdAt == request.time;
-        allow update: if canRun()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'status', 'result', 'drawCount'])
+        allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'status', 'result', 'drawCount'])
+          && canRun()
           && str(request.resource.data.title, 1, 60)
           && request.resource.data.status in ['open', 'done']
           && validResult(request.resource.data.result)
           && drawBump(request.resource.data.drawCount, resource.data.drawCount);
-        allow delete: if canRun();
+        allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['helpers'])
+          && isList(request.resource.data.helpers, 5)
+          && canOwn();
+        allow delete: if canOwn();
 
         // Availability and votes: one doc per person, keyed by pid (survives a guest's device change).
         match /avail/{pid} {
@@ -252,12 +290,12 @@ service cloud.firestore {
             && request.resource.data.hidden is bool   // "ไม่ไปรอบนี้": yours to set or undo too
             && request.resource.data.updatedAt == request.time;
           // Whoever runs the meetup marks someone "ไม่ไปรอบนี้" (hidden) or back, even before they entered anything.
-          allow update: if canRun()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
-            && request.resource.data.hidden is bool;
+          allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
+            && request.resource.data.hidden is bool
+            && canRun();
           allow create: if canRun()
             && request.resource.data == {'dates': '', 'voteDates': '', 'votePlaces': [], 'hidden': true, 'updatedAt': request.time};
-          allow delete: if isHost(roomId);
+          allow delete: if (goingAway() && canOwn()) || isHost(roomId);
         }
 
         match /places/{placeId} {
@@ -273,10 +311,11 @@ service cloud.firestore {
             && request.resource.data.pid == member(roomId).pid
             && request.resource.data.createdAt == request.time;
           allow update: if false;
-          allow delete: if canSee() && (resource.data.pid == member(roomId).pid || canRun());
+          allow delete: if (goingAway() && canOwn()) || (canSee() && (resource.data.pid == member(roomId).pid || canRun()));
         }
 
         // Random draws: append-only evidence; the same batch bumps meetup.drawCount.<kind> by 1 (max 3).
+        // Deleted only in the batch that deletes the meetup itself.
         match /draws/{drawId} {
           allow read: if canSee() || isAdmin();
           allow create: if canRun() && isOpen()
@@ -289,7 +328,8 @@ service cloud.firestore {
             && request.resource.data.at == request.time
             && request.resource.data.n == meetupData().drawCount[request.resource.data.kind] + 1
             && request.resource.data.n == getAfter(docPath('rooms/' + roomId + '/meetups/' + meetId)).data.drawCount[request.resource.data.kind];
-          allow update, delete: if false;
+          allow update: if false;
+          allow delete: if goingAway() && canOwn();
         }
       }
     }

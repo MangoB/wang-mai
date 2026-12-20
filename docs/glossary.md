@@ -10,6 +10,9 @@
 | ผู้ดูแลแก๊ง | co-host | `role: 'cohost'` |
 | สมาชิกแก๊ง / สมาชิก | participant | `role: 'participant'` |
 | ผู้สร้างนัด | เจ้าของนัด | `meetups.createdBy` |
+| ผู้ช่วยดูแลนัด / ผู้ช่วย | co-host ของนัด | `meetups.helpers` |
+| โอนความเป็นผู้สร้างแก๊ง | transfer, ยกแก๊ง | `rooms.ownerUid` |
+| ภาพรวมระบบ | admin, แดชบอร์ด | หน้า `#admin` |
 | แขก | guest (ในข้อความ) | `members.meetId` |
 | ลิงก์แก๊ง | ลิงก์ห้อง | `#g-<รหัสแก๊ง>` |
 | รหัสแก๊ง | รหัสห้อง | `joinCode` |

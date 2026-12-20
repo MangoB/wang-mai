@@ -88,6 +88,27 @@ function applyUser(user) {
 }
 onAuthStateChanged(auth, applyUser);
 
+// ------------------------------------------------------------------ admin (admins/{uid} is set in the console only)
+export const isAdmin = ref(false);
+watch(() => session.user && !session.user.isAnonymous && session.user.uid, async (uid) => {
+  isAdmin.value = false;
+  if (!uid) return;
+  try { isAdmin.value = (await getDoc(doc(db, 'admins', uid))).exists(); } catch { /* not an admin */ }
+}, { immediate: true });
+
+/** Every gang with its people and meetup counts. Read-only. */
+// shortcut: reads every member and meetup doc of every gang; switch to count() queries once there are dozens of gangs.
+export async function loadAdminOverview() {
+  const rs = await getDocs(collection(db, 'rooms'));
+  return Promise.all(rs.docs.map(async (r) => {
+    const [ms, mt] = await Promise.all([getDocs(collection(db, 'rooms', r.id, 'members')), getDocs(collection(db, 'rooms', r.id, 'meetups'))]);
+    const members = onePerPerson(ms.docs.map((d) => ({ uid: d.id, ...d.data() })));
+    const owner = members.find((m) => m.uid === r.data().ownerUid);
+    const open = mt.docs.filter((d) => d.data().status === 'open').length;
+    return { id: r.id, name: r.data().name, createdAt: r.data().createdAt, owner: owner ? owner.name : '', people: members.length, open, done: mt.size - open };
+  }));
+}
+
 /**
  * Sign in with Google. Someone who came in through a personal link keeps who they are:
  * the link identity is upgraded to the Google account (same uid), so their gangs and history follow the account.
@@ -505,15 +526,60 @@ export async function leaveRoom() {
   forgetRoom(room.id);
 }
 
-export async function deleteRoom() {
+/** Hand the gang over to an active Google member: they become the owner, I become a co-host (one batch). */
+export async function transferOwnership(m) {
+  const b = writeBatch(db);
+  b.update(doc(db, 'rooms', room.id), { ownerUid: m.uid });
+  b.update(doc(db, 'rooms', room.id, 'members', m.uid), { role: 'owner' });
+  b.update(doc(db, 'rooms', room.id, 'members', session.user.uid), { role: 'cohost' });
+  await b.commit();
+}
+
+// Firestore takes at most 500 writes per batch; deleting a document leaves its subcollections behind,
+// so a gang or meetup is deleted from the bottom up. Each step can be retried: what is gone stays gone.
+const BATCH = 450;
+async function deleteAll(refs) {
+  for (let i = 0; i < refs.length; i += BATCH) {
+    const b = writeBatch(db);
+    refs.slice(i, i + BATCH).forEach((r) => b.delete(r));
+    await b.commit();
+  }
+}
+
+/** A meetup with its entries, places and draw evidence. Evidence may only go in the batch that deletes the meetup. */
+async function wipeMeetup(roomId, meetId) {
+  const base = ['rooms', roomId, 'meetups', meetId];
+  const [av, pl, dr] = await Promise.all(['avail', 'places', 'draws'].map((c) => getDocs(collection(db, ...base, c))));
+  const last = [...av.docs, ...dr.docs].map((d) => d.ref);
+  let places = pl.docs.map((d) => d.ref);
+  // Places may go first if everything would not fit in one batch; entries and evidence go with the meetup.
+  if (last.length + places.length >= BATCH) { await deleteAll(places); places = []; }
+  await deleteAll([...last, ...places, doc(db, ...base)]);
+}
+
+export async function deleteMeetup() {
+  await wipeMeetup(room.id, meetup.id);
+}
+
+/** Owner only: every meetup, then invites and members, then the gang itself. onStep(done, total) reports meetups. */
+export async function deleteRoom(onStep = () => {}) {
   const id = room.id;
   const code = room.data.joinCode;
+  const ms = await getDocs(collection(db, 'rooms', id, 'meetups'));
+  let done = 0;
+  onStep(done, ms.size);
+  for (const m of ms.docs) { await wipeMeetup(id, m.id); onStep(++done, ms.size); }
+  const [inv, mem] = await Promise.all([getDocs(collection(db, 'rooms', id, 'invites')), getDocs(collection(db, 'rooms', id, 'members'))]);
+  const mine = doc(db, 'rooms', id, 'members', session.user.uid);
+  await deleteAll([...inv.docs.map((d) => d.ref), ...mem.docs.filter((d) => d.id !== mine.id).map((d) => d.ref)]);
   const b = writeBatch(db);
+  b.delete(mine);
   b.delete(doc(db, 'joinCodes', code));
   b.delete(doc(db, 'rooms', id));
   await b.commit();
   forgetRoom(id);
 }
+
 
 // ------------------------------------------------------------------ meetups
 /** Any gang member starts a meetup ("ถามว่าว่างไหม?") and runs it. */
@@ -571,9 +637,16 @@ watch(() => myMember.value && myMember.value.pid, () => { if (!dirty) syncMine()
 export const askedMeetup = ref('');
 
 export const isOpen = computed(() => !!meetup.data && meetup.data.status === 'open');
-/** Runs this meetup: its creator, or the gang's owner and co-hosts. */
-export const canRun = computed(() => isHost.value
+/** Owns this meetup: its creator, or the gang's owner and co-hosts (delete it, name its helpers). */
+export const canOwn = computed(() => isHost.value
   || (inGang.value && !!meetup.data && meetup.data.createdBy === myMember.value.pid));
+/** Runs this meetup: the owners above and up to 5 helpers (ผู้ช่วยดูแลนัด). */
+export const canRun = computed(() => canOwn.value
+  || (inGang.value && !!meetup.data && (meetup.data.helpers || []).includes(myMember.value.pid)));
+export const HELPERS_MAX = 5;
+export async function setHelpers(pids) {
+  await updateDoc(meetRef(), { helpers: pids });
+}
 
 // ----- my availability: edited locally, saved as one coalesced write -----
 const split = (s) => (s ? s.split(',') : []);
@@ -782,9 +855,6 @@ export async function reopenMeetup() {
   await updateDoc(meetRef(), { status: 'open' });
 }
 
-export async function deleteMeetup() {
-  await deleteDoc(meetRef());
-}
 
 export async function renameMeetup(title) {
   await updateDoc(doc(db, 'rooms', room.id, 'meetups', meetup.id), { title });
@@ -844,7 +914,7 @@ export async function loadAvail(roomId, meetIds) {
 /** Next step for me in meetup m of a gang, given that gang's people and my member doc. */
 function stepIn(gangId, m, members, me) {
   const roster = members.filter((p) => !p.meetId || p.meetId === m.id);
-  const canRun = !me.meetId && (['owner', 'cohost'].includes(me.role) || m.createdBy === me.pid);
+  const canRun = !me.meetId && (['owner', 'cohost'].includes(me.role) || m.createdBy === me.pid || (m.helpers || []).includes(me.pid));
   return nextStep({ m, roster, avail: availCache[gangId + '/' + m.id] || [], me: me.pid, canRun, today: todayKey });
 }
 

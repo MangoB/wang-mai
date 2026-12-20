@@ -1,6 +1,6 @@
 import { ref, reactive, computed, watch } from 'vue';
 import {
-  room, meetup, openMeetup, meetupLink, inLineApp, canRun, isOpen, saveState, meetPeople, meetRoster, myMember, askedMeetup, personByPid,
+  room, meetup, openMeetup, meetupLink, inLineApp, canRun, canOwn, isOpen, saveState, meetPeople, meetRoster, myMember, askedMeetup, personByPid,
   closeMeetup, reopenMeetup, deleteMeetup, setHidden, setMyGoing, renameMeetup, meetupStep, say, explain,
 } from '../store.js';
 import { fmtShort, parseKey, MSHORT, WD_LONG } from '../lib/dates.js';
@@ -12,10 +12,11 @@ import DrawPanel from '../components/DrawPanel.js';
 import EditableTitle from '../components/EditableTitle.js';
 import SendSheet from '../components/SendSheet.js';
 import DecideSheet from '../components/DecideSheet.js';
+import HelpersSheet from '../components/HelpersSheet.js';
 
 export default {
   name: 'MeetupView',
-  components: { CalendarPanel, PlacesPanel, DrawPanel, EditableTitle, SendSheet, DecideSheet },
+  components: { CalendarPanel, PlacesPanel, DrawPanel, EditableTitle, SendSheet, DecideSheet, HelpersSheet },
   props: { roomId: String, meetId: String },
   setup(props) {
     watch(() => [props.roomId, props.meetId], ([r, m]) => openMeetup(r, m), { immediate: true });
@@ -72,10 +73,15 @@ export default {
     async function reopen() {
       try { await reopenMeetup(); say('เปิดนัดอีกครั้งแล้ว'); } catch (e) { say(explain(e), 'error'); }
     }
+    const deleting = ref(false);
     async function remove() {
       if (confirmKey.value !== 'delete') { confirmKey.value = 'delete'; return; }
-      try { await deleteMeetup(); location.hash = '#r-' + props.roomId; say('ลบนัดแล้ว'); } catch (e) { say(explain(e), 'error'); }
+      deleting.value = true;
+      try { await deleteMeetup(); location.hash = '#r-' + props.roomId; say('ลบนัดแล้ว'); } catch (e) { say(explain(e) + ' กดลบอีกครั้งเพื่อลบที่เหลือ', 'error'); }
+      deleting.value = false;
     }
+    const helping = ref(false);
+    const helperPids = computed(() => new Set((meetup.data && meetup.data.helpers) || []));
 
     // ----- who is in this meetup -----
     const hiddenPids = computed(() => new Set(meetup.avail.filter((a) => a.hidden).map((a) => a.pid)));
@@ -111,7 +117,7 @@ export default {
     }
 
     return {
-      room, meetup, canRun, isOpen, saveState, tab, sending, result, deciding, decide, dayLabel, confirmKey, close, reopen, remove,
+      room, meetup, canRun, canOwn, isOpen, saveState, deleting, helping, helperPids, tab, sending, result, deciding, decide, dayLabel, confirmKey, close, reopen, remove,
       meetPeople, meetRoster, myMember, hiddenPids, toggleHidden, notGoing, stub, guests, creator, entered, chipStyle, rename,
       meetupStep, STEPS, stepAt, menu, closeMenu, act, gcalUrl, downloadIcs,
     };
@@ -143,8 +149,11 @@ export default {
             <div class="menu-pop">
               <button v-if="isOpen" type="button" @click="close">{{ confirmKey === 'close' ? 'ยังไม่ได้สรุปอะไร กดอีกครั้งเพื่อปิด' : 'ปิดนัด' }}</button>
               <button v-else type="button" @click="closeMenu(); reopen()">เปิดนัดอีกครั้ง</button>
-              <hr>
-              <button type="button" class="danger" @click="remove">{{ confirmKey === 'delete' ? 'กดอีกครั้ง: ลบนัดถาวร' : 'ลบนัด' }}</button>
+              <button v-if="canOwn" type="button" @click="closeMenu(); helping = true">ผู้ช่วยดูแลนัด</button>
+              <template v-if="canOwn">
+                <hr>
+                <button type="button" class="danger" :disabled="deleting" @click="remove">{{ deleting ? 'กำลังลบ…' : confirmKey === 'delete' ? 'กดอีกครั้ง: ลบนัดถาวร' : 'ลบนัด' }}</button>
+              </template>
             </div>
           </details>
         </div>
@@ -239,6 +248,7 @@ export default {
                 <span class="chip" :style="chipStyle(p.color)">{{ p.name.charAt(0) }}</span>
                 <span :style="hiddenPids.has(p.pid) ? 'text-decoration: line-through' : ''">{{ p.name }}</span>
                 <span v-if="p.meetId" class="tag">แขก</span>
+                <span v-if="helperPids.has(p.pid)" class="tag">ผู้ช่วย</span>
                 <span v-if="hiddenPids.has(p.pid)" class="tag">ไม่ไป</span>
               </span>
               <button v-if="isOpen && (canRun || (myMember && p.pid === myMember.pid))" class="btn sm ghost" @click="toggleHidden(p)">
@@ -259,6 +269,7 @@ export default {
     </template>
 
     <SendSheet v-if="sending" @close="sending = false" />
+    <HelpersSheet v-if="helping" @close="helping = false" />
     <DecideSheet v-if="deciding.kind" :kind="deciding.kind" :preset="deciding.preset" @close="deciding.kind = ''" />
   </section>`,
 };

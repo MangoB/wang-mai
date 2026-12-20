@@ -1,7 +1,7 @@
 import { ref, reactive, computed, watch } from 'vue';
 import {
   room, openRoom, watchInvites, myMember, isHost, isOwner, people, takenColors, setMyColor, setScope, setInviteScope,
-  createInvite, reissueInvite, deleteInvite, setRole, blockMember, unblockMember, removeMember, rotateRoomCode, leaveRoom, deleteRoom, renameRoom,
+  createInvite, reissueInvite, deleteInvite, setRole, blockMember, unblockMember, removeMember, rotateRoomCode, leaveRoom, deleteRoom, renameRoom, transferOwnership,
   gangLink, guestLink, ROLE_LABEL, say, explain,
 } from '../store.js';
 import { COLORS, chipStyle, freeColor } from '../lib/palette.js';
@@ -75,6 +75,15 @@ export default {
       try { await setScope(m, meetId); say(meetId ? m.name + ' เป็นแขกของ "' + meetTitle(meetId) + '"' : m.name + ' อยู่ในแก๊งแล้ว'); }
       catch (e) { say(explain(e), 'error'); }
     }
+    // Hand the gang over (Discord-style: tick that you understand, then confirm). Only to an active Google gang member.
+    const canTake = (m) => isOwner.value && m.kind === 'member' && !m.meetId && m.uid !== myMember.value.uid;
+    const handover = reactive({ uid: '', ok: false, busy: false });
+    async function transfer(m) {
+      handover.busy = true;
+      try { await transferOwnership(m); openMenu.value = ''; handover.uid = ''; say(m.name + ' เป็นผู้สร้างแก๊งแล้ว คุณเป็นผู้ดูแลแก๊ง'); }
+      catch (e) { say(explain(e), 'error'); }
+      handover.busy = false;
+    }
     async function toggleCohost(m) {
       try { await setRole(m, m.role === 'cohost' ? 'participant' : 'cohost'); } catch (e) { say(explain(e), 'error'); }
     }
@@ -89,11 +98,22 @@ export default {
       try { await renameRoom(name); say('เปลี่ยนชื่อแก๊งแล้ว'); } catch (e) { say(explain(e), 'error'); }
     }
     async function leave() { await leaveRoom(); location.hash = ''; }
-    async function destroy() { await deleteRoom(); location.hash = ''; }
+    // Deleting goes meetup by meetup; if it stops half way the gang is still there and pressing again finishes it.
+    const wipe = reactive({ done: -1, total: 0, stopped: false });
+    async function destroy() {
+      wipe.stopped = false;
+      try {
+        await deleteRoom((done, total) => { wipe.done = done; wipe.total = total; });
+        location.hash = '';
+        say('ลบแก๊งแล้ว');
+      } catch (e) { wipe.stopped = true; say(explain(e), 'error'); }
+      wipe.done = -1;
+    }
 
     return {
       room, myMember, isHost, isOwner, people, blocked, gangCount, guestCount, openMenu, confirm, act, send, meetTitle,
       gangMessage, rotate, inv, inUse, submitInvite, reissue, pending, personalMessage, changeInviteScope, canManage, changeScope, toggleCohost,
+      canTake, handover, transfer, wipe,
       takenColors, chooseColor, swatchLabel, rename, leave, destroy, blockMember, unblockMember, removeMember, deleteInvite,
       COLORS, chipStyle, prettyCode, gangLink, copyText, ROLE_LABEL,
     };
@@ -157,6 +177,7 @@ export default {
                 </button>
               </div>
               <div v-if="openMenu === m.uid" class="row" style="margin-top: 10px">
+                <button v-if="canTake(m)" class="btn sm" @click="handover.uid = handover.uid === m.uid ? '' : m.uid; handover.ok = false">โอนความเป็นผู้สร้างแก๊ง</button>
                 <button v-if="isOwner && m.kind === 'member' && !m.meetId" class="btn sm" @click="toggleCohost(m)">{{ m.role === 'cohost' ? 'เลิกเป็นผู้ดูแลแก๊ง' : 'ตั้งเป็นผู้ดูแลแก๊ง' }}</button>
                 <label v-if="m.role === 'participant' && room.meetups.length" class="row small" style="gap: 6px">
                   เข้าเป็น
@@ -168,6 +189,19 @@ export default {
                 <button v-if="isHost && m.kind === 'guest' && m.inviteCode" class="btn sm" @click="act('re-' + m.uid, () => reissue(m))">{{ confirm === 're-' + m.uid ? 'กดอีกครั้ง: ลิงก์เดิมจะใช้ไม่ได้' : 'ทำลิงก์หาย? ออกลิงก์ใหม่' }}</button>
                 <button class="btn sm" @click="act('rm-' + m.uid, () => removeMember(m), 'นำออกแล้ว')">{{ confirm === 'rm-' + m.uid ? 'กดอีกครั้งเพื่อนำออก' : 'นำออก' }}</button>
                 <button class="btn sm danger" @click="act('bl-' + m.uid, () => blockMember(m), 'บล็อกแล้ว')">{{ confirm === 'bl-' + m.uid ? 'กดอีกครั้งเพื่อบล็อก' : 'บล็อก' }}</button>
+              </div>
+              <div v-if="openMenu === m.uid && handover.uid === m.uid" role="group" :aria-label="'โอนแก๊งให้ ' + m.name" class="stack" style="margin-top: 10px; gap: 8px; border: 2px solid var(--ink); border-radius: 14px; padding: 12px; background: var(--sunk)">
+                <b>โอน{{ room.data.name }}ให้{{ m.name }}?</b>
+                <ul class="small" style="margin: 0; padding-left: 18px; line-height: 1.6">
+                  <li>{{ m.name }}เป็นผู้สร้างแก๊ง: ลบแก๊ง ตั้งผู้ดูแลได้</li>
+                  <li>คุณเป็นผู้ดูแลแก๊ง อยู่ในแก๊งต่อ</li>
+                  <li>ย้อนเองไม่ได้ ต้องให้{{ m.name }}โอนคืน</li>
+                </ul>
+                <label class="row small" style="min-height: 44px; gap: 8px"><input type="checkbox" v-model="handover.ok" style="width: 20px; height: 20px"> เข้าใจแล้ว</label>
+                <div class="row">
+                  <button class="btn primary grow" :disabled="!handover.ok || handover.busy" @click="transfer(m)">โอนให้{{ m.name }}</button>
+                  <button class="btn" @click="handover.uid = ''">ยกเลิก</button>
+                </div>
               </div>
             </li>
           </ul>
@@ -227,7 +261,13 @@ export default {
             </section>
             <hr style="border: 0; border-top: 1px solid var(--line); margin: 4px 0">
             <button v-if="!isOwner" class="btn danger" @click="act('leave', leave)">{{ confirm === 'leave' ? 'กดอีกครั้งเพื่อออกจากแก๊ง' : 'ออกจากแก๊ง' }}</button>
-            <button v-if="isOwner" class="btn danger" @click="act('delete', destroy)">{{ confirm === 'delete' ? 'กดอีกครั้ง: ลบแก๊งและทุกนัดถาวร' : 'ลบแก๊ง' }}</button>
+            <template v-if="isOwner">
+              <span class="small muted">อยากออกจากแก๊ง? โอนความเป็นผู้สร้างแก๊งก่อน (ที่เมนู ⋯ ของคนนั้น)</span>
+              <p v-if="confirm === 'delete'" class="small" style="margin: 0; color: var(--danger)">หายทั้งหมด: {{ room.meetups.length }} นัด (วันว่าง โหวต สถานที่ หลักฐานการสุ่ม) · สมาชิก {{ people.length }} คน<template v-if="pending.length"> · ลิงก์ที่ยังไม่มีคนใช้ {{ pending.length }} อัน</template> · กู้คืนไม่ได้</p>
+              <p v-if="wipe.done >= 0" role="status" class="small" style="margin: 0"><b>กำลังลบ… นัดที่ {{ Math.min(wipe.done + 1, wipe.total) }} จาก {{ wipe.total }}</b> อย่าเพิ่งปิดหน้านี้</p>
+              <p v-if="wipe.stopped" role="alert" class="small" style="margin: 0"><b>ลบไม่ครบ แก๊งยังอยู่</b> กดลบแก๊งอีกครั้งเพื่อลบที่เหลือ</p>
+              <button class="btn danger" :disabled="wipe.done >= 0" @click="act('delete', destroy)">{{ wipe.done >= 0 ? 'กำลังลบ…' : confirm === 'delete' ? 'กดอีกครั้ง: ลบแก๊งและทุกนัดถาวร' : 'ลบแก๊ง' }}</button>
+            </template>
           </div>
         </details>
       </div>

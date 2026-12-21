@@ -117,4 +117,10 @@ config ของ Firebase อยู่ในหน้าเว็บ ซ่อ�
 
 ตรวจแล้วปลอดภัย: App Check บังคับ (Firestore + Auth), API key ของเว็บจำกัดโดเมน, Auth domains ไม่มี localhost, provider มีแค่ Google + Anonymous, ไม่มี secret ใน repo, ไม่มี `v-html`
 
-ยังไม่ทำ (ความเสี่ยงต่ำ): CSP meta tag (ต้องใช้ `'unsafe-eval'` เพราะ Vue compile template ตอนรัน จึงได้ประโยชน์น้อย และเสี่ยงทำ Google login/App Check พัง), integrity hash ใน import map, จำกัดจำนวนสถานที่/นัดต่อคน
+เพิ่ม 21 ธ.ค. 2026:
+- **CSP** (meta ใน `index.html`): โหลด script ได้เฉพาะเว็บเราและ CDN ที่ใช้, inline script เฉพาะที่ลง hash ไว้, iframe เฉพาะ Firebase Auth/reCAPTCHA/Google Maps, ห้าม `<object>`, `<base>` · ยังต้องมี `'unsafe-eval'` (Vue compile template ตอนรัน) · แก้ theme script หรือ import map ต้องอัปเดต hash ใน CSP (เทส e2e จะพังถ้าลืม)
+- **integrity** ใน import map: Vue และ Firebase SDK ต้องตรง hash (sha384) — CDN ถูกแก้ไฟล์ เบราว์เซอร์ไม่รัน · อัปเกรดเวอร์ชันต้องคำนวณ hash ใหม่
+- GitHub Actions pin ด้วย commit SHA, CI ใช้ `npm ci` + `package-lock.json`
+- เปลี่ยนรหัสแก๊งของแก๊งแรกแล้ว (รหัสเดิม retired: ลิงก์ส่วนตัวเก่ายังใช้ได้ ลิงก์แก๊งเก่าเข้าไม่ได้)
+
+ยังไม่ทำ (ทำไม่ได้ในแพ็กเกจฟรี/ไม่มี server): จำกัดจำนวนครั้งที่เขียนต่อคน (rate limit) — คนในแก๊งที่ตั้งใจป่วนใช้โควตาวันนั้นหมดได้ แก้ด้วยบล็อก

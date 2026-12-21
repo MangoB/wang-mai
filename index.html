@@ -2,6 +2,9 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
+  <!-- What the page may load (docs/security.md). Inline scripts are allowed by hash: change the theme script or the import map
+       and their hashes here must change too (CI checks). 'unsafe-eval': Vue compiles templates in the browser. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'sha256-wXoZm9rvgovPGbKl6u5kPO9LD9PvC9+PhTwnuJUsn0Y=' 'sha256-C5LG4Rmqfqkq80DVjUw5VENrTcFhIJ1m3vMf7lkrc2M=' https://cdn.jsdelivr.net https://www.gstatic.com https://www.google.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.googleapis.com https://www.google.com https://cdn.jsdelivr.net https://www.gstatic.com; frame-src https://wang-mai.firebaseapp.com https://www.google.com https://recaptcha.google.com https://apis.google.com; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>ว่างไหม</title>
   <meta name="description" content="แปะวันว่างของแต่ละคน แล้วดูว่าวันไหนว่างกันครบแก๊ง">
@@ -22,6 +25,13 @@
       "firebase/firestore": "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js",
       "firebase/app-check": "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js",
       "firebase/auth": "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/vue@3.4.21/dist/vue.esm-browser.prod.js": "sha384-a/cyNZY1a5ehe2YNyCiDa1u+ZNfC9Dfc+PuyQxgqI8p2wITTssP8K9UllQQbkNJf",
+      "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js": "sha384-stTNz2qNbq7DNZ/YGSW5tO9xP6QJJfI4FWVs8ua/u1eqMw9QYxdFg859xCkme49a",
+      "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js": "sha384-mr45ONjFgd7GUimISmrEP4jMaKhbf2j/wb50swz+5/wVp7Oh6QSDbkxxa7y+YgF0",
+      "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js": "sha384-qCiaskHigbAxo3zE6GaxVXn+HD1J+O19Qxe3qFTVvqYGk3rNdsN+muOaV7TQSi4p",
+      "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js": "sha384-xc1TV9O0/6B1UfdVv335cLLPR5z0/W7C/tHMVb0Io3DzsB2qscQnsXnZgVh/+kdU"
     }
   }
   </script>

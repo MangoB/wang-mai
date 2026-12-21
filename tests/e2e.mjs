@@ -1,6 +1,6 @@
 // End-to-end smoke test: real browser, real UI, Firebase Emulator (never production).
 // Run with:  npm run test:e2e   (starts the emulators and a static server)
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -45,6 +45,13 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   });
 });
 
+// The page runs under its real Content-Security-Policy; for the test run only, connect-src also allows the emulator
+// (index.html is put back when the run ends).
+const INDEX = readFileSync('index.html', 'utf8');
+assert.match(INDEX, /http-equiv="Content-Security-Policy"[^>]*connect-src /, 'index.html keeps its CSP');
+writeFileSync('index.html', INDEX.replace('connect-src ', 'connect-src http://127.0.0.1:8080 http://127.0.0.1:9099 '));
+const restoreIndex = () => writeFileSync('index.html', INDEX);
+process.on('exit', restoreIndex);
 const server = spawn('python3', ['-m', 'http.server', '5173'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 1000));
 
@@ -378,6 +385,7 @@ try {
   });
 
   await step('no errors in the browser console', async () => {
+    assert.equal(errors.filter((e) => /Content Security Policy|Refused to/.test(e)).join('\n'), '', 'nothing blocked by the CSP');
     const real = errors.filter((e) => !/favicon|fonts\.g/.test(e));
     assert.deepEqual(real, []);
   });

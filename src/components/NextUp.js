@@ -22,7 +22,8 @@ export default {
   template: /* html */ `
   <section v-if="mine.length" class="stack" style="gap: 8px" aria-labelledby="turn-h">
     <h2 id="turn-h" class="turn-h">ถึงตาคุณ <span class="count" :aria-label="mine.length + ' นัด'">{{ mine.length }}</span></h2>
-    <a v-for="(x, i) in mine" :key="x.gangId + x.m.id" class="turn-card" :href="href(x)">
+    <a v-for="(x, i) in mine" :key="x.gangId + x.m.id" class="turn-card" :class="{ inked: i === 0 }" :href="href(x)">
+      <svg v-if="i === 0" class="ink-ring" viewBox="0 0 360 150" preserveAspectRatio="none" aria-hidden="true"><path d="M30 12 C 120 2, 290 4, 338 18 C 360 40, 356 118, 330 136 C 230 150, 100 148, 28 138 C 6 120, 4 40, 24 16 C 40 6, 70 4, 92 6"></path></svg>
       <span class="row between" style="align-items: baseline; flex-wrap: nowrap">
         <b class="grow" style="font-size: 17px; overflow-wrap: anywhere">{{ x.m.title }}</b>
         <span v-if="showGang" class="small muted" style="flex: none">{{ x.gangName }}</span>

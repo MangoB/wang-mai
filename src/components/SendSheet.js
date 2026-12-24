@@ -1,6 +1,6 @@
-import { reactive, computed, watch } from 'vue';
+import { ref, reactive, computed, watch } from 'vue';
 import {
-  room, meetup, canRun, notYet, people, createInvite, meetupLink, guestLink, say, explain,
+  room, meetup, canRun, notYet, meetPeople, people, createInvite, meetupLink, guestLink, say, explain,
 } from '../store.js';
 import { COLORS, chipStyle, freeColor } from '../lib/palette.js';
 import { shareText, copyText } from '../lib/share.js';
@@ -11,9 +11,16 @@ export default {
   name: 'SendSheet',
   emits: ['close'],
   setup() {
-    const message = computed(() => 'ว่างไหม? 📅 ' + (meetup.data ? meetup.data.title : '')
-      + (meetup.data && meetup.data.range ? ' (' + fmtRange(meetup.data.range) + ')' : '')
-      + '\nลงวันว่างกับเสนอสถานที่กันหน่อย\n' + meetupLink(meetup.id));
+    const title = () => (meetup.data ? meetup.data.title : '')
+      + (meetup.data && meetup.data.range ? ' (' + fmtRange(meetup.data.range) + ')' : '');
+    // "ทวง": once some have entered their days, name the ones still missing (default then); otherwise ask the whole gang.
+    const canNudge = computed(() => notYet.value.length > 0 && notYet.value.length < meetPeople.value.length);
+    const mode = ref(canNudge.value ? 'nudge' : 'ask');
+    const nudging = computed(() => mode.value === 'nudge' && canNudge.value);
+    const message = computed(() => (nudging.value
+      ? notYet.value.map((p) => p.name).join(' ') + ' ยังไม่ได้ลงวันว่างนะ 🙏\n' + title()
+        + ' · ลงแล้ว ' + (meetPeople.value.length - notYet.value.length) + '/' + meetPeople.value.length + ' คน\n'
+      : 'ว่างไหม? 📅 ' + title() + '\nลงวันว่างกับเสนอสถานที่กันหน่อย\n') + meetupLink(meetup.id));
 
     async function send() {
       const r = await shareText(message.value);
@@ -47,7 +54,7 @@ export default {
       if (r === 'copied') say('คัดลอกลิงก์ของ ' + g.who + ' แล้ว');
     }
 
-    return { room, meetup, canRun, notYet, message, send, copy, g, invite, sendGuest, COLORS, chipStyle };
+    return { room, meetup, canRun, notYet, canNudge, mode, nudging, message, send, copy, g, invite, sendGuest, COLORS, chipStyle };
   },
   template: /* html */ `
   <div class="backdrop" @click.self="$emit('close')">
@@ -58,7 +65,11 @@ export default {
       </div>
 
       <div class="stack" style="border: 1px solid var(--line); border-radius: 16px; padding: 12px">
-        <b>ถามแก๊ง</b>
+        <div v-if="canNudge" class="row" role="radiogroup" aria-label="ข้อความ" style="gap: 6px; flex-wrap: nowrap">
+          <button type="button" role="radio" class="btn grow" :class="{ primary: mode === 'nudge' }" :aria-checked="mode === 'nudge'" @click="mode = 'nudge'">ทวงคนที่ยังไม่ลง ({{ notYet.length }})</button>
+          <button type="button" role="radio" class="btn grow" :class="{ primary: mode === 'ask' }" :aria-checked="mode === 'ask'" @click="mode = 'ask'">ถามทั้งแก๊ง</button>
+        </div>
+        <b v-else>ถามแก๊ง</b>
         <p style="margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--sunk); white-space: pre-line; overflow-wrap: anywhere; font-size: 14px">{{ message }}</p>
         <div class="row">
           <button class="btn primary grow" type="button" @click="send">ส่ง</button>

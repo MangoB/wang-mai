@@ -264,3 +264,30 @@ details.sheet.menu[open] > summary::after { transform: rotate(-135deg); }
 .menu-pop .danger { color: var(--danger); }
 .menu-pop hr { min-height: 0; padding: 0; margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 .linklike { border: 0; background: transparent; padding: 6px 0; min-height: 32px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; color: inherit; font-weight: 600; }
+
+/* The one most urgent card gets a hand-drawn ink ring, like circling it on the paper calendar. */
+.turn-card.inked { position: relative; margin: 6px 4px; }
+.ink-ring { position: absolute; inset: -9px -7px; width: calc(100% + 14px); height: calc(100% + 18px); pointer-events: none; overflow: visible; }
+.ink-ring path { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+@media (prefers-reduced-motion: no-preference) {
+  .ink-ring path { stroke-dasharray: 1200; stroke-dashoffset: 1200; animation: ink-draw .7s ease-out .15s forwards; }
+}
+@keyframes ink-draw { to { stroke-dashoffset: 0; } }
+
+/* Closed meetups: a pile of torn ticket stubs; open it to see them all. Ink, not gold (gold means "everyone"). */
+.stub-pile > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 8px; }
+.stub-pile > summary::-webkit-details-marker { display: none; }
+.stub-pile[open] > summary .pile { display: none; }
+.stub-pile[open] > summary { margin-bottom: 8px; }
+.pile { position: relative; display: block; }
+.pile.deep { padding-bottom: 10px; }
+.pile.deep::before, .pile.deep::after { content: ''; position: absolute; left: 6px; right: 6px; top: 6px; bottom: 0; border-radius: 12px; background: var(--sunk); border: 1px solid var(--line); z-index: 0; }
+.pile.deep::before { transform: rotate(1.6deg); }
+.pile.deep::after { transform: rotate(-1.2deg); left: 3px; right: 9px; bottom: 4px; }
+.pile > .stub-ticket { position: relative; z-index: 1; }
+.stub-ticket { display: grid; grid-template-columns: 64px minmax(0, 1fr); background: var(--card); border: 1.5px solid var(--ink); border-radius: 12px; overflow: hidden; color: inherit; text-decoration: none; }
+a.stub-ticket:hover { background: var(--sunk); }
+.stub-date { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 0; border-right: 2px dashed var(--ink-2); line-height: 1.1; }
+.stub-date b { font-family: var(--f-display); font-size: 26px; line-height: 1; }
+.stub-body { padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.pile-more { margin-top: 2px; }

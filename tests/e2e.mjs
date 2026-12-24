@@ -148,6 +148,16 @@ try {
     await page.getByText('ลงว่างทุกวันแล้ว แตะวันที่ไม่ว่างเพื่อเอาออก').waitFor();
     await shot('5-meetup-all-days');
 
+    // Some have entered, some not: "ส่งให้เพื่อน" opens on the nudge that names who is missing.
+    await page.getByRole('button', { name: 'ชวนเพิ่ม' }).click();
+    await page.getByRole('radio', { name: /ทวงคนที่ยังไม่ลง/ }).waitFor({ timeout: 10000 });
+    await page.getByText(/ณัฐ ยังไม่ได้ลงวันว่างนะ 🙏/).waitFor();
+    await page.getByText(/ลงแล้ว 1\/2 คน/).waitFor();
+    await shot('5b-nudge');
+    await page.getByRole('radio', { name: 'ถามทั้งแก๊ง' }).click();
+    await page.getByText(/ว่างไหม\? 📅 ทริปทะเล/).waitFor();
+    await page.getByRole('button', { name: 'ปิด', exact: true }).click();
+
     // Weekday header: today's weekday is always in the shown month and in range.
     const WD_LONG = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
     const wd = WD_LONG[new Date().getDay()];
@@ -231,6 +241,14 @@ try {
     await page.getByTitle('เมนูนัด').click();
     await page.getByRole('button', { name: 'เปิดนัดอีกครั้ง' }).waitFor();
     await shot('4-meetup-done');
+
+    // On the gang page, closed meetups lie in a pile of ticket stubs; open it to see them all.
+    await page.goto(BASE + '/#r-' + ROOM);
+    const pile = page.locator('details.stub-pile');
+    await pile.getByText('ข้าวเย็นส่งท้ายปี').first().waitFor({ timeout: 10000 });
+    await shot('3b-gang-closed-pile');
+    await pile.locator('summary').click();
+    await pile.locator('a.stub-ticket', { hasText: 'ข้าวเย็นส่งท้ายปี' }).waitFor();
   });
 
   await step('manage gang keeps risky things under ขั้นสูง', async () => {

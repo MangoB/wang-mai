@@ -1,7 +1,7 @@
 import { ref, computed, watch } from 'vue';
 import { room, openRoom, people, myMember, isHost, inGang, renameRoom, gangMeetups, say, explain } from '../store.js';
 import { chipStyle } from '../lib/palette.js';
-import { fmtShort } from '../lib/dates.js';
+import { fmtShort, MSHORT } from '../lib/dates.js';
 import EditableTitle from '../components/EditableTitle.js';
 import AskSheet from '../components/AskSheet.js';
 import NextUp from '../components/NextUp.js';
@@ -14,7 +14,13 @@ export default {
     watch(() => props.roomId, (id) => openRoom(id), { immediate: true });
     const asking = ref(false);
     const gang = computed(() => people.value.filter((p) => !p.meetId));
-    const done = computed(() => room.meetups.filter((m) => m.status !== 'open'));
+    // Closed meetups: a stack of torn tickets, latest decided day on top.
+    const done = computed(() => room.meetups.filter((m) => m.status !== 'open')
+      .sort((a, b) => ((b.result && b.result.date) || '').localeCompare((a.result && a.result.date) || '')));
+    const stub = (m) => {
+      const d = m.result && m.result.date;
+      return d ? { day: Number(d.slice(8, 10)), month: MSHORT[Number(d.slice(5, 7)) - 1] } : null;
+    };
     const myPid = () => (myMember.value ? myMember.value.pid : '');
     const summary = (m) => {
       const r = m.result || {};
@@ -23,7 +29,7 @@ export default {
     async function rename(name) {
       try { await renameRoom(name); say('เปลี่ยนชื่อแก๊งแล้ว'); } catch (e) { say(explain(e), 'error'); }
     }
-    return { room, myMember, isHost, inGang, gang, gangMeetups, done, myPid, summary, asking, rename, chipStyle };
+    return { room, myMember, isHost, inGang, gang, gangMeetups, done, stub, myPid, summary, asking, rename, chipStyle };
   },
   template: /* html */ `
   <section class="stack" style="gap: 16px">
@@ -50,13 +56,23 @@ export default {
 
       <NextUp :items="gangMeetups" :can-ask="inGang" :my-pid="myPid" @ask="asking = true" />
 
-      <details v-if="done.length" class="sheet menu" style="padding: 0; gap: 0">
-        <summary class="row" style="padding: 12px 16px; cursor: pointer; list-style: none; flex-wrap: nowrap">
-          <b class="grow">ปิดแล้ว ({{ done.length }})</b>
+      <details v-if="done.length" class="stub-pile">
+        <summary :aria-label="'ปิดแล้ว ' + done.length + ' นัด'">
+          <span class="small muted" style="font-size: 15px">ปิดแล้ว ({{ done.length }})</span>
+          <span class="pile" :class="{ deep: done.length > 1 }">
+            <span class="stub-ticket">
+              <span class="stub-date"><template v-if="stub(done[0])"><span class="small">{{ stub(done[0]).month }}</span><b>{{ stub(done[0]).day }}</b></template><b v-else>–</b></span>
+              <span class="stub-body"><b>{{ done[0].title }}</b><span class="small muted">{{ summary(done[0]) || 'ไม่ได้สรุปวัน' }}</span>
+                <span v-if="done.length > 1" class="small muted pile-more">แตะเพื่อดูอีก {{ done.length - 1 }} ใบ</span></span>
+            </span>
+          </span>
         </summary>
-        <a v-for="m in done" :key="m.id" class="wait-row" :href="'#m-' + room.id + '-' + m.id" style="border-top: 1px solid var(--line)">
-          <span class="grow">{{ m.title }}<br><span class="small muted">{{ summary(m) || 'ไม่ได้สรุปวัน' }}</span></span>
-        </a>
+        <div class="stack" style="gap: 8px">
+          <a v-for="m in done" :key="m.id" class="stub-ticket" :href="'#m-' + room.id + '-' + m.id">
+            <span class="stub-date"><template v-if="stub(m)"><span class="small">{{ stub(m).month }}</span><b>{{ stub(m).day }}</b></template><b v-else>–</b></span>
+            <span class="stub-body"><b>{{ m.title }}</b><span class="small muted">{{ summary(m) || 'ไม่ได้สรุปวัน' }}</span></span>
+          </a>
+        </div>
       </details>
     </template>
 
